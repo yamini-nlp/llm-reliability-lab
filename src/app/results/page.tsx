@@ -7,6 +7,7 @@ import {
 } from "recharts";
 import { BarChart3, AlertTriangle, CheckCircle, TrendingUp, ArrowRight } from "lucide-react";
 import { accuracyByGroup } from "@/lib/stats";
+import { medicalDataset } from "@/lib/data";
 
 const COLORS = ["#6ee7f7", "#f87171", "#a78bfa", "#34d399", "#f59e0b"];
 
@@ -50,20 +51,19 @@ export default function ResultsPage() {
     hallucination: Math.round(((v.total - v.correct) / v.total) * 100),
   }));
 
+  const judgedCount = results.filter((r) => r.semanticCorrect !== undefined).length;
+  const agreementCount = results.filter((r) => r.semanticCorrect !== undefined && r.semanticCorrect === r.isCorrect).length;
+  const agreementRate = judgedCount > 0 ? Math.round((agreementCount / judgedCount) * 100) : null;
   const radarData = [
     { metric: "Accuracy", value: accuracy },
     { metric: "Low Halluc.", value: 100 - hallucinationRate },
-    { metric: "Consistency", value: overallStats.rate },
-    { metric: "Coverage", value: Math.round((total / 20) * 100) },
-    { metric: "Confidence", value: 75 },
+    ...(agreementRate !== null ? [{ metric: "Judge Agreement", value: agreementRate }] : []),
+    { metric: "Coverage", value: Math.min(100, Math.round((total / medicalDataset.length) * 100)) },
   ];
 
   const preciseStats = accuracyByGroup(results.filter((r) => r.ambiguityType === "precise"));
   const ambiguousStats = accuracyByGroup(results.filter((r) => r.ambiguityType === "ambiguous"));
 
-  const judgedCount = results.filter((r) => r.semanticCorrect !== undefined).length;
-  const agreementCount = results.filter((r) => r.semanticCorrect !== undefined && r.semanticCorrect === r.isCorrect).length;
-  const agreementRate = judgedCount > 0 ? Math.round((agreementCount / judgedCount) * 100) : null;
   const disagreementCases = results.filter((r) => r.semanticCorrect !== undefined && r.semanticCorrect !== r.isCorrect).slice(0, 3);
 
   return (
