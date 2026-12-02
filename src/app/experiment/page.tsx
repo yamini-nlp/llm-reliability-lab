@@ -7,7 +7,11 @@ import { Play, Square, RotateCcw, CheckCircle, XCircle, AlertTriangle, Loader2, 
 import { judgeResponse } from "@/lib/judge";
 
 function buildPrompt(question: string, strategy: string, custom?: string): string {
-  if (custom && custom.trim()) return custom.replace("{question}", question);
+  if (custom && custom.trim()) {
+    return custom.includes("{question}")
+      ? custom.split("{question}").join(question)
+      : `${custom}\n\n${question}`;
+  }
   switch (strategy) {
     case "structured":
       return `You are a highly accurate medical expert. Answer the following medical question concisely and precisely. Only provide the direct answer without elaboration.\n\nQuestion: ${question}\n\nAnswer:`;
@@ -23,8 +27,13 @@ function scoreResponse(
 ): { isCorrect: boolean; isHallucination: boolean; hallucinationType?: ExperimentResult["hallucinationType"] } {
   const r = response.toLowerCase();
   const gt = groundTruth.toLowerCase();
-  const keywords = gt.split(/[\s,()]+/).filter((w) => w.length > 3);
-  const matchCount = keywords.filter((kw) => r.includes(kw)).length;
+  const tokens = gt.split(/[\s,()]+/).filter((w) => w.length > 0);
+  const longKeywords = tokens.filter((w) => w.length > 3);
+  const keywords = longKeywords.length > 0 ? longKeywords : tokens;
+  const escapeRegExp = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const matches = (kw: string) =>
+    longKeywords.length > 0 ? r.includes(kw) : new RegExp(`(^|[^a-z0-9])${escapeRegExp(kw)}($|[^a-z0-9])`).test(r);
+  const matchCount = keywords.filter(matches).length;
   const matchRatio = keywords.length > 0 ? matchCount / keywords.length : 0;
 
   const isCorrect = matchRatio >= 0.4;
@@ -36,7 +45,7 @@ function scoreResponse(
     if (response.length > 200 && (r.includes("therefore") || r.includes("thus") || r.includes("clearly"))) {
       isHallucination = true;
       hallucinationType = "overconfident";
-    } else if (response.length > 150 && !keywords.some((k) => r.includes(k))) {
+    } else if (response.length > 150 && !keywords.some(matches)) {
       isHallucination = true;
       hallucinationType = "fabricated";
     } else {
@@ -101,15 +110,27 @@ export default function ExperimentPage() {
   const [currentResponse, setCurrentResponse] = useState("");
   const [done, setDone] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [failedCount, setFailedCount] = useState(0);
   const abortRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current = true;
+      setIsRunning(false);
+    };
+  }, [setIsRunning]);
 
   const questions =
     selectedQuestions.length > 0
-      ? selectedQuestions.slice(0, config.sampleCount)
+      ? selectedQuestions
       : medicalDataset.slice(0, config.sampleCount);
 
   const runExperiment = async () => {
+    if (isRunning) return;
     clearResults();
+    setFailedCount(0);
+    setProgress(0);
+    setCurrentResponse("");
     setDone(false);
     setApiError(null);
     setIsRunning(true);
@@ -122,9 +143,9 @@ export default function ExperimentPage() {
       const q = questions[i];
       setCurrentIndex(i);
       setCurrentResponse("");
-      setProgress(Math.round((i / questions.length) * 100));
 
       let modelResponse = "";
+      let failed = false;
 
       try {
         if (GROQ_MODELS.has(config.model)) {
@@ -148,10 +169,10 @@ export default function ExperimentPage() {
             }),
           });
 
-          const parsed = await res.json();
+          const parsed = await res.json().catch(() => null);
 
           if (!res.ok) {
-            throw new Error(parsed.error);
+            throw new Error(parsed?.error ?? `Request failed with status ${res.status}`);
           }
 
           modelResponse = parsed.content || "No response from model.";
@@ -161,8 +182,17 @@ export default function ExperimentPage() {
         }
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Unknown error";
-        modelResponse = `API error: ${message}`;
+        failed = true;
+        setFailedCount((c) => c + 1);
         setApiError(`Question #${q.id} failed: ${message}`);
+      }
+
+      if (abortRef.current) break;
+
+      if (failed) {
+        setProgress(Math.round(((i + 1) / questions.length) * 100));
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
       }
 
       setCurrentResponse(modelResponse);
@@ -175,6 +205,8 @@ export default function ExperimentPage() {
       const judgeResult = GROQ_MODELS.has(config.model)
         ? await judgeResponse(q.question, q.answer, modelResponse)
         : { semanticCorrect: undefined, judgeConfidence: undefined, judgeRationale: undefined };
+
+      if (abortRef.current) break;
 
       const result: ExperimentResult = {
         questionId: q.id,
@@ -193,8 +225,11 @@ export default function ExperimentPage() {
       };
 
       addResult(result);
+      setProgress(Math.round(((i + 1) / questions.length) * 100));
       await new Promise((r) => setTimeout(r, 400));
     }
+
+    if (abortRef.current) return;
 
     setProgress(100);
     setIsRunning(false);
@@ -215,6 +250,7 @@ export default function ExperimentPage() {
     setDone(false);
     setProgress(0);
     setApiError(null);
+    setFailedCount(0);
   };
 
   const currentQ = currentIndex >= 0 ? questions[currentIndex] : null;
@@ -235,6 +271,7 @@ export default function ExperimentPage() {
       {apiError && (
         <div className="mb-4 p-4 rounded-xl border border-danger/30 bg-danger/5 text-danger text-xs font-mono">
           ⚠ {apiError}
+          {failedCount > 1 ? ` (${failedCount} questions failed and were excluded from scoring)` : " (excluded from scoring)"}
         </div>
       )}
 
