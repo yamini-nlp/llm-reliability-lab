@@ -53,6 +53,8 @@ export default function Navbar() {
         </div>
         <button
           className="md:hidden text-dim hover:text-text"
+          aria-label={open ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
           {open ? <X size={18} /> : <Menu size={18} />}
