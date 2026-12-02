@@ -40,7 +40,7 @@ export default function DatasetPage() {
   const clearAll = () => setSelectedQuestions([]);
 
   return (
-    <div className="max-w-7xl mx-auto px-6 py-10">
+    <div className="max-w-7xl mx-auto px-6 pt-10 pb-28">
       {/* Header */}
       <div className="mb-8">
         <div className="flex items-center gap-2 text-accent text-xs font-mono mb-2">
@@ -81,6 +81,7 @@ export default function DatasetPage() {
             placeholder="Search questions..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search questions"
             className="bg-transparent text-sm text-text placeholder:text-muted outline-none w-full font-mono"
           />
         </div>
@@ -90,6 +91,7 @@ export default function DatasetPage() {
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
+            aria-label="Filter by category"
             className="bg-surface border border-border text-dim text-xs font-mono rounded-lg px-3 py-2 outline-none"
           >
             <option>All</option>
@@ -99,6 +101,7 @@ export default function DatasetPage() {
           <select
             value={selectedDifficulty}
             onChange={(e) => setSelectedDifficulty(e.target.value)}
+            aria-label="Filter by difficulty"
             className="bg-surface border border-border text-dim text-xs font-mono rounded-lg px-3 py-2 outline-none"
           >
             <option>All</option>
@@ -142,6 +145,8 @@ export default function DatasetPage() {
               <div className="p-4 flex items-start gap-3">
                 <button
                   onClick={() => toggleSelect(q)}
+                  aria-label={isSelected ? `Deselect question ${q.id}` : `Select question ${q.id}`}
+                  aria-pressed={isSelected}
                   className={`mt-0.5 shrink-0 transition-colors ${
                     isSelected ? "text-accent" : "text-muted hover:text-dim"
                   }`}
@@ -166,6 +171,7 @@ export default function DatasetPage() {
 
                   <button
                     onClick={() => setExpanded(isExpanded ? null : q.id)}
+                    aria-expanded={isExpanded}
                     className="text-accent text-xs font-mono hover:text-accent/80 transition-colors"
                   >
                     {isExpanded ? "Hide answer ↑" : "View answer ↓"}
