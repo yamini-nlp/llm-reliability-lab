@@ -16,7 +16,7 @@ export default function RootLayout({
     <html lang="en">
       <body className="grid-bg min-h-screen">
         <Navbar />
-        <main className="pt-14">{children}</main>
+        <main className="pt-14 overflow-x-clip">{children}</main>
       </body>
     </html>
   );
