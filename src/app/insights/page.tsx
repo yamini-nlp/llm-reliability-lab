@@ -20,7 +20,17 @@ export default function InsightsPage() {
   const agreementRate = judgedCount > 0 ? Math.round((agreementCount / judgedCount) * 100) : null;
   const disagreementCases = results.filter((r) => r.semanticCorrect !== undefined && r.semanticCorrect !== r.isCorrect);
 
+  const factualCount = results.filter((r) => r.hallucinationType === "factual_error").length;
+  const fabricatedCount = results.filter((r) => r.hallucinationType === "fabricated").length;
+  const overconfidentCount = results.filter((r) => r.hallucinationType === "overconfident").length;
+  const rankedTypes = [
+    { label: "factual error", count: factualCount },
+    { label: "fabricated information", count: fabricatedCount },
+    { label: "overconfident wrong answers", count: overconfidentCount },
+  ].sort((a, b) => b.count - a.count);
+
   const handleDownload = () => {
+    if (total === 0) return;
     const report = `LLM RELIABILITY LAB — RESEARCH REPORT
 Generated: ${new Date().toLocaleDateString()}
 
@@ -35,9 +45,9 @@ Hallucination Rate: ${hallucinationRate}%
 Accuracy 95% CI: ${overallStats.lower}%-${overallStats.upper}%
 
 HALLUCINATION BREAKDOWN
-Factual Errors: ${results.filter((r) => r.hallucinationType === "factual_error").length}
-Fabricated Information: ${results.filter((r) => r.hallucinationType === "fabricated").length}
-Overconfident Wrong: ${results.filter((r) => r.hallucinationType === "overconfident").length}
+Factual Errors: ${factualCount}
+Fabricated Information: ${fabricatedCount}
+Overconfident Wrong: ${overconfidentCount}
 
 ACCURACY BY QUESTION PHRASING
 Precise phrasing: ${preciseStats.rate}% (${preciseStats.lower}-${preciseStats.upper}%), n=${preciseStats.n}
@@ -77,8 +87,10 @@ LLM Reliability Lab | AI Safety Research
     const a = document.createElement("a");
     a.href = url;
     a.download = "llm-reliability-report.txt";
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
@@ -94,7 +106,8 @@ LLM Reliability Lab | AI Safety Research
           </div>
           <button
             onClick={handleDownload}
-            className="flex items-center gap-2 px-4 py-2 border border-accent/30 text-accent rounded-lg font-mono text-xs hover:bg-accent/10 transition-all shrink-0"
+            disabled={total === 0}
+            className="flex items-center gap-2 px-4 py-2 border border-accent/30 text-accent rounded-lg font-mono text-xs hover:bg-accent/10 transition-all shrink-0 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
           >
             <Download size={13} /> Export Report
           </button>
@@ -153,7 +166,9 @@ LLM Reliability Lab | AI Safety Research
               {
                 num: "04",
                 title: "Hallucination Pattern Analysis",
-                desc: `The most common failure mode was factual error (${results.filter((r) => r.hallucinationType === "factual_error").length} cases), followed by fabricated information (${results.filter((r) => r.hallucinationType === "fabricated").length} cases).`,
+                desc: hallucinated === 0
+                  ? "No hallucinated responses were recorded in this run."
+                  : `The most common failure mode was ${rankedTypes[0].label} (${rankedTypes[0].count} cases), followed by ${rankedTypes[1].label} (${rankedTypes[1].count} cases).`,
                 color: "text-accent2",
               },
               {
