@@ -81,13 +81,9 @@ const promptStrategies = [
 
 export default function ConfigurePage() {
   const router = useRouter();
-  const { config, setConfig, selectedQuestions, setSelectedQuestions } = useAppStore();
+  const { config, setConfig, selectedQuestions } = useAppStore();
 
   const handleStart = () => {
-    if (selectedQuestions.length === 0) {
-      const count = Math.min(config.sampleCount, medicalDataset.length);
-      setSelectedQuestions(medicalDataset.slice(0, count));
-    }
     router.push("/experiment");
   };
 
@@ -205,7 +201,7 @@ export default function ConfigurePage() {
             min={1}
             max={medicalDataset.length}
             value={config.sampleCount}
-            onChange={(e) => setConfig({ sampleCount: parseInt(e.target.value) })}
+            onChange={(e) => setConfig({ sampleCount: parseInt(e.target.value, 10) })}
             className="w-full accent-[#6ee7f7]"
           />
           <div className="flex justify-between text-[10px] font-mono text-muted mt-1">
@@ -213,6 +209,11 @@ export default function ConfigurePage() {
             <span>10 (balanced)</span>
             <span>{`${medicalDataset.length} (full)`}</span>
           </div>
+          {selectedQuestions.length > 0 && (
+            <p className="mt-2 text-[10px] font-mono text-warn">
+              {selectedQuestions.length} questions are pre-selected in the Dataset explorer and will be run instead of the first {config.sampleCount}.
+            </p>
+          )}
         </div>
 
         <div className="p-5 rounded-xl border border-accent/20 bg-accent/5">
@@ -221,7 +222,7 @@ export default function ConfigurePage() {
             {[
               { label: "Model", value: models.find((m) => m.id === config.model)?.name ?? config.model },
               { label: "Strategy", value: promptStrategies.find((p) => p.id === config.promptStrategy)?.name ?? config.promptStrategy },
-              { label: "Samples", value: config.sampleCount },
+              { label: "Samples", value: selectedQuestions.length > 0 ? selectedQuestions.length : config.sampleCount },
               { label: "Pre-selected", value: selectedQuestions.length > 0 ? `${selectedQuestions.length} from Dataset` : "Auto-select" },
             ].map((s, i) => (
               <div key={i} className="p-3 rounded-lg border border-border bg-surface/50">
