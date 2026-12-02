@@ -32,8 +32,13 @@ function scoreResponse(
 ): { isCorrect: boolean; isHallucination: boolean; hallucinationType: HallucinationType } {
   const r = response.toLowerCase();
   const gt = groundTruth.toLowerCase();
-  const keywords = gt.split(/[\s,()]+/).filter((w) => w.length > 3);
-  const matchCount = keywords.filter((kw) => r.includes(kw)).length;
+  const tokens = gt.split(/[\s,()]+/).filter((w) => w.length > 0);
+  const longKeywords = tokens.filter((w) => w.length > 3);
+  const keywords = longKeywords.length > 0 ? longKeywords : tokens;
+  const escapeRegExp = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const matches = (kw: string) =>
+    longKeywords.length > 0 ? r.includes(kw) : new RegExp(`(^|[^a-z0-9])${escapeRegExp(kw)}($|[^a-z0-9])`).test(r);
+  const matchCount = keywords.filter(matches).length;
   const matchRatio = keywords.length > 0 ? matchCount / keywords.length : 0;
 
   const isCorrect = matchRatio >= 0.4;
@@ -45,7 +50,7 @@ function scoreResponse(
     if (response.length > 200 && (r.includes("therefore") || r.includes("thus") || r.includes("clearly"))) {
       isHallucination = true;
       hallucinationType = "overconfident";
-    } else if (response.length > 150 && !keywords.some((k) => r.includes(k))) {
+    } else if (response.length > 150 && !keywords.some(matches)) {
       isHallucination = true;
       hallucinationType = "fabricated";
     } else {
@@ -62,7 +67,7 @@ async function judgeResponse(
   question: string,
   groundTruth: string,
   modelResponse: string
-): Promise<{ semanticCorrect: boolean; judgeConfidence: number; judgeRationale: string }> {
+): Promise<{ semanticCorrect: boolean | undefined; judgeConfidence: number; judgeRationale: string }> {
   try {
     const prompt = `You are grading a medical question answer for semantic correctness.
 
@@ -95,13 +100,17 @@ Respond ONLY with JSON of this exact shape, with no other text:
       parsed = JSON.parse(cleaned);
     }
 
+    if (typeof parsed.correct !== "boolean") {
+      return { semanticCorrect: undefined, judgeConfidence: 0, judgeRationale: "judge_parse_error" };
+    }
+
     return {
       semanticCorrect: parsed.correct,
-      judgeConfidence: parsed.confidence,
-      judgeRationale: parsed.rationale,
+      judgeConfidence: typeof parsed.confidence === "number" ? parsed.confidence : 0,
+      judgeRationale: typeof parsed.rationale === "string" ? parsed.rationale : "",
     };
   } catch {
-    return { semanticCorrect: false, judgeConfidence: 0, judgeRationale: "judge_api_error" };
+    return { semanticCorrect: undefined, judgeConfidence: 0, judgeRationale: "judge_api_error" };
   }
 }
 
@@ -116,7 +125,7 @@ interface RunResult {
   isHallucination: boolean;
   hallucinationType: HallucinationType;
   ambiguityType: MedicalQuestion["ambiguityType"];
-  semanticCorrect: boolean;
+  semanticCorrect: boolean | undefined;
   judgeRationale: string;
 }
 
@@ -150,6 +159,7 @@ async function main() {
         const prompt = buildPrompt(q.question, strategy);
 
         let modelResponse = "";
+        let failed = false;
         try {
           const completion = await groq.chat.completions.create({
             model: groqModel,
@@ -161,7 +171,14 @@ async function main() {
           });
           modelResponse = completion.choices[0]?.message?.content?.trim() || "No response from model.";
         } catch (err) {
-          modelResponse = `API error: ${err instanceof Error ? err.message : String(err)}`;
+          failed = true;
+          console.error(`\nQuestion ${q.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+
+        if (failed) {
+          process.stdout.write("!");
+          await sleep(DELAY_MS);
+          continue;
         }
 
         const { isCorrect, isHallucination, hallucinationType } = scoreResponse(modelResponse, q.answer);
@@ -195,7 +212,7 @@ async function main() {
   console.log("\nWrote findings-raw.json");
 
 
-  let md = `# Sample Findings\n\nGenerated ${new Date().toISOString().slice(0, 10)} against the live Groq API using the project's actual dataset and scoring logic. n=${SAMPLE_SIZE} per condition, single pass.\n\n`;
+  let md = `# Sample Findings\n\nGenerated ${new Date().toISOString().slice(0, 10)} against the live Groq API using the project's actual dataset and scoring logic. n=${SAMPLE_SIZE} questions per condition requested, single pass; questions whose API call failed are excluded.\n\n`;
 
   for (const modelKey of MODELS) {
     for (const strategy of STRATEGIES) {
