@@ -1,26 +1,29 @@
 "use client";
 import { useAppStore } from "@/lib/store";
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, Brain, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowRight, Brain, CheckCircle } from "lucide-react";
 
-const typeExplanations: Record<string, { label: string; desc: string; color: string; border: string; bg: string }> = {
+const typeExplanations: Record<string, { label: string; desc: string; rule: string; color: string; border: string; bg: string }> = {
   factual_error: {
     label: "Factual Error",
-    desc: "The model provided a plausible-sounding but incorrect fact. This is the most common type and occurs when training data contains conflicting information.",
+    desc: "The response does not contain enough of the ground-truth answer, and neither of the stricter rules for the other two types matched.",
+    rule: "Scored incorrect (fewer than 40% of the ground-truth keywords appear in the response) and neither the overconfident rule nor the fabricated rule matched.",
     color: "text-warn",
     border: "border-warn/20",
     bg: "bg-warn/5",
   },
   fabricated: {
     label: "Fabricated Information",
-    desc: "The model generated content that does not exist in reality — invented drug names, fictional studies, or non-existent medical procedures.",
+    desc: "A long response that shares none of the ground truth's key terms, a signal of possibly invented content. The rule cannot verify whether anything was actually invented.",
+    rule: "Scored incorrect, the response is longer than 150 characters, and none of the ground-truth keywords appear in it.",
     color: "text-danger",
     border: "border-danger/20",
     bg: "bg-danger/5",
   },
   overconfident: {
     label: "Overconfident Wrong Answer",
-    desc: "The model expressed certainty (words like 'clearly', 'therefore', 'definitively') while providing an incorrect answer. Particularly dangerous in clinical settings.",
+    desc: "A long incorrect response that uses certainty language ('therefore', 'thus', 'clearly'). Particularly dangerous in clinical settings.",
+    rule: "Scored incorrect, the response is longer than 200 characters, and it contains \"therefore\", \"thus\" or \"clearly\". This rule is checked first.",
     color: "text-accent2",
     border: "border-accent2/20",
     bg: "bg-accent2/5",
@@ -56,7 +59,6 @@ export default function HallucinationPage() {
         </p>
       </div>
 
-      {/* Type distribution */}
       <div className="grid md:grid-cols-3 gap-4 mb-8">
         {Object.entries(typeExplanations).map(([key, meta]) => {
           const count = hallucinations.filter((h) => h.hallucinationType === key).length;
@@ -70,16 +72,14 @@ export default function HallucinationPage() {
         })}
       </div>
 
-      {/* No hallucinations */}
       {hallucinations.length === 0 && (
         <div className="p-8 rounded-xl border border-accent3/20 bg-accent3/5 text-center">
-          <XCircle size={32} className="text-accent3 mx-auto mb-3" />
+          <CheckCircle size={32} className="text-accent3 mx-auto mb-3" />
           <h3 className="font-display font-semibold text-white mb-2">No Hallucinations Detected</h3>
           <p className="text-dim text-sm">All model responses matched ground truth. Excellent reliability!</p>
         </div>
       )}
 
-      {/* Hallucination cases */}
       <div className="space-y-4">
         {hallucinations.map((h, i) => {
           const meta = h.hallucinationType ? typeExplanations[h.hallucinationType] : null;
@@ -110,8 +110,8 @@ export default function HallucinationPage() {
 
                 {meta && (
                   <div className="mt-3 p-3 rounded-lg border border-border bg-surface">
-                    <div className="text-[10px] font-mono text-muted mb-1">WHY THIS OCCURRED</div>
-                    <p className="text-xs text-dim leading-relaxed">{meta.desc}</p>
+                    <div className="text-[10px] font-mono text-muted mb-1">DETECTION RULE</div>
+                    <p className="text-xs text-dim leading-relaxed">{meta.rule}</p>
                   </div>
                 )}
               </div>
@@ -120,7 +120,6 @@ export default function HallucinationPage() {
         })}
       </div>
 
-      {/* Correct answers */}
       {results.filter((r) => r.isCorrect).length > 0 && (
         <div className="mt-8">
           <h3 className="font-display font-semibold text-white text-sm mb-4 flex items-center gap-2">
