@@ -2,16 +2,16 @@
 import Link from "next/link";
 import { ArrowRight, Brain, ShieldAlert, BarChart3, Microscope, Zap, GitCompare, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { medicalDataset } from "@/lib/data";
+import { medicalDataset, categories } from "@/lib/data";
 
 const terminalLines = [
   "$ initializing llm-reliability-lab...",
   `$ loading medical QA dataset [${medicalDataset.length} samples]`,
   "$ connecting to groq cloud api...",
-  "$ prompt strategy: chain-of-thought",
+  "$ prompt strategies: zero-shot | structured | chain-of-thought",
   "$ running evaluation pipeline...",
-  "> accuracy: 0.82 | hallucination_rate: 0.11",
-  "> consistency_score: 0.91",
+  "> scoring: keyword-match + llm-as-judge",
+  "> metrics: accuracy | wilson 95% ci | judge agreement",
   "$ experiment complete. generating report...",
 ];
 
@@ -64,8 +64,8 @@ function Terminal() {
 const features = [
   {
     icon: <GitCompare size={20} />,
-    title: "Multi-Model Comparison",
-    desc: "Evaluate multiple LLM configurations side-by-side with unified metrics and statistical analysis.",
+    title: "Multi-Model Evaluation",
+    desc: "Run the same questions through Groq-hosted open-weight models and scripted baselines with identical prompts and scoring.",
     color: "text-accent",
     border: "border-accent/20",
     bg: "bg-accent/5",
@@ -89,7 +89,7 @@ const features = [
   {
     icon: <CheckCircle2 size={20} />,
     title: "Accuracy Metrics",
-    desc: "Track accuracy, consistency scores, and confidence calibration with exportable research reports.",
+    desc: "Track accuracy with Wilson 95% confidence intervals and judge-versus-heuristic agreement, with an exportable text report.",
     color: "text-accent3",
     border: "border-accent3/20",
     bg: "bg-accent3/5",
@@ -112,7 +112,7 @@ const steps = [
   {
     num: "03",
     title: "Analyze Results",
-    desc: "Explore accuracy metrics, hallucination cases, and model comparison charts in a research dashboard.",
+    desc: "Explore accuracy metrics, hallucination cases, and prompt strategy charts in a research dashboard.",
     icon: <BarChart3 size={16} />,
   },
 ];
@@ -260,10 +260,10 @@ export default function LandingPage() {
 
           <div className="grid grid-cols-2 gap-4">
             {[
-              { label: "Avg. Accuracy", value: "82%", color: "text-accent3" },
-              { label: "Hallucination Rate", value: "11%", color: "text-danger" },
-              { label: "Consistency Score", value: "0.91", color: "text-accent" },
-              { label: "Questions Tested", value: medicalDataset.length.toString(), color: "text-accent2" },
+              { label: "QA Questions", value: medicalDataset.length.toString(), color: "text-accent3" },
+              { label: "Prompt Strategies", value: "3", color: "text-danger" },
+              { label: "Live Groq Models", value: "3", color: "text-accent" },
+              { label: "Categories", value: categories.length.toString(), color: "text-accent2" },
             ].map((stat, i) => (
               <div
                 key={i}
