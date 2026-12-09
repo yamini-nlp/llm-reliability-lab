@@ -7,7 +7,6 @@ const ALLOWED_MODELS = new Set([
   "llama-3.1-8b-instant",
   "llama-3.3-70b-versatile",
   "openai/gpt-oss-120b",
-  "openai/gpt-oss-20b",
 ]);
 const ALLOWED_ROLES = new Set(["system", "user", "assistant"]);
 const MAX_MESSAGES = 6;
@@ -79,7 +78,11 @@ export async function POST(request: Request) {
       max_tokens: maxTokens,
     });
 
-    const content = completion.choices[0]?.message?.content?.trim() || "No response from model.";
+    const content = completion.choices[0]?.message?.content?.trim();
+
+    if (!content) {
+      return Response.json({ error: "Model returned an empty response." }, { status: 502 });
+    }
 
     return Response.json({ content });
   } catch (error) {
