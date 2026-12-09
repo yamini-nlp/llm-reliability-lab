@@ -33,7 +33,7 @@ const models = [
     id: "gpt-4-mock",
     name: "GPT-4 (Mock)",
     provider: "OpenAI",
-    desc: "Simulated GPT-4 responses for comparative analysis. Uses pre-generated outputs.",
+    desc: "Scripted responder, not real GPT-4 output: returns the ground truth about 80% of the time and a generic wrong answer otherwise. Exercises the UI and scoring without API calls.",
     badge: "SIMULATED",
     badgeColor: "text-warn border-warn/20 bg-warn/5",
   },
@@ -41,7 +41,7 @@ const models = [
     id: "llama-mock",
     name: "LLaMA 3.1 (Mock)",
     provider: "Meta",
-    desc: "Open-source model simulation. Demonstrates open vs closed model comparison.",
+    desc: "Scripted responder, not real LLaMA output: returns the ground truth about 70% of the time and generic wrong answers otherwise. Exercises the UI and scoring without API calls.",
     badge: "SIMULATED",
     badgeColor: "text-warn border-warn/20 bg-warn/5",
   },
@@ -60,21 +60,21 @@ const promptStrategies = [
     id: "zero-shot",
     name: "Zero-Shot",
     desc: "Direct question without examples or instructions. Tests raw model knowledge.",
-    example: "Q: {question}\nA:",
+    example: "Question: {question}\n\nAnswer:",
     color: "text-accent",
   },
   {
     id: "structured",
     name: "Structured Prompt",
     desc: "Provides role context and output format. Encourages organized responses.",
-    example: "You are a medical expert. Answer concisely and accurately.\nQ: {question}\nA:",
+    example: "You are a highly accurate medical expert. Answer the following medical question concisely and precisely. Only provide the direct answer without elaboration.\n\nQuestion: {question}\n\nAnswer:",
     color: "text-accent2",
   },
   {
     id: "chain-of-thought",
     name: "Chain-of-Thought",
     desc: "Instructs the model to reason step-by-step before answering.",
-    example: "Think step by step, then provide your final answer.\nQ: {question}\nReasoning:",
+    example: "Think through this medical question step by step, then provide your final concise answer.\n\nQuestion: {question}\n\nStep-by-step reasoning and final answer:",
     color: "text-accent3",
   },
 ];
@@ -82,6 +82,7 @@ const promptStrategies = [
 export default function ConfigurePage() {
   const router = useRouter();
   const { config, setConfig, selectedQuestions } = useAppStore();
+  const customActive = Boolean(config.customPrompt?.trim());
 
   const handleStart = () => {
     router.push("/experiment");
@@ -114,6 +115,7 @@ export default function ConfigurePage() {
                 <button
                   key={m.id}
                   onClick={() => setConfig({ model: m.id })}
+                  aria-pressed={active}
                   className={`text-left p-4 rounded-xl border transition-all ${
                     active
                       ? "border-accent/40 bg-accent/5 glow-cyan"
@@ -154,6 +156,7 @@ export default function ConfigurePage() {
                 <button
                   key={p.id}
                   onClick={() => setConfig({ promptStrategy: p.id })}
+                  aria-pressed={active}
                   className={`text-left p-4 rounded-xl border transition-all ${
                     active
                       ? "border-accent2/40 bg-accent2/5"
@@ -185,9 +188,15 @@ export default function ConfigurePage() {
             value={config.customPrompt}
             onChange={(e) => setConfig({ customPrompt: e.target.value })}
             placeholder="Enter a custom prompt template. Use {question} as placeholder..."
+            aria-label="Custom prompt template"
             rows={3}
             className="w-full bg-surface border border-border rounded-xl px-4 py-3 text-sm font-mono text-text placeholder:text-muted outline-none focus:border-accent/40 transition-all resize-none"
           />
+          {customActive && (
+            <p className="mt-2 text-[10px] font-mono text-warn">
+              This template replaces the selected strategy&apos;s prompt, and results will be labelled &quot;custom&quot;. If it has no {"{question}"} placeholder, the question is appended after it.
+            </p>
+          )}
         </div>
 
         <div>
@@ -200,6 +209,7 @@ export default function ConfigurePage() {
             type="range"
             min={1}
             max={medicalDataset.length}
+            aria-label="Sample count"
             value={config.sampleCount}
             onChange={(e) => setConfig({ sampleCount: parseInt(e.target.value, 10) })}
             className="w-full accent-[#6ee7f7]"
@@ -221,7 +231,7 @@ export default function ConfigurePage() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
             {[
               { label: "Model", value: models.find((m) => m.id === config.model)?.name ?? config.model },
-              { label: "Strategy", value: promptStrategies.find((p) => p.id === config.promptStrategy)?.name ?? config.promptStrategy },
+              { label: "Strategy", value: customActive ? "Custom template" : promptStrategies.find((p) => p.id === config.promptStrategy)?.name ?? config.promptStrategy },
               { label: "Samples", value: selectedQuestions.length > 0 ? selectedQuestions.length : config.sampleCount },
               { label: "Pre-selected", value: selectedQuestions.length > 0 ? `${selectedQuestions.length} from Dataset` : "Auto-select" },
             ].map((s, i) => (
