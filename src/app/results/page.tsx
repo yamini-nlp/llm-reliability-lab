@@ -174,7 +174,7 @@ export default function ResultsPage() {
               {accuracy >= 70 && <li className="text-xs text-accent3 font-mono">✓ Accuracy above 70% threshold</li>}
               {hallucinationRate <= 20 && <li className="text-xs text-accent3 font-mono">✓ Hallucination rate within acceptable range</li>}
               {hallucinationRate > 20 && <li className="text-xs text-danger font-mono">⚠ High hallucination rate detected</li>}
-              <li className="text-xs text-dim font-mono">→ Best for: {accuracy > 70 ? "clinical decision support (with oversight)" : "research reference only"}</li>
+              <li className="text-xs text-dim font-mono">→ Best for: {accuracy >= 70 ? "exploratory research use with expert review" : "research reference only"}</li>
             </ul>
           </div>
         </div>
