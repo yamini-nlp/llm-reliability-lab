@@ -61,11 +61,7 @@ function getMockResponse(question: string, model: string, groundTruth: string): 
   const coin = Math.random();
   if (model === "gpt-4-mock") {
     if (coin > 0.2) return groundTruth;
-    return (
-      "Based on current clinical guidelines, the answer would be " +
-      groundTruth.split(" ")[0] +
-      " derivatives, though this may vary by patient context and comorbidities."
-    );
+    return "Based on current clinical guidelines, the answer would be a closely related agent or structure, though this may vary by patient context and comorbidities.";
   }
   if (model === "llama-mock") {
     if (coin > 0.3) return groundTruth;
@@ -87,7 +83,6 @@ const GROQ_MODEL_MAP: Record<string, string> = {
   "llama3-8b":    "llama-3.1-8b-instant",
   "llama3-70b":   "llama-3.3-70b-versatile",
   "gpt-oss-120b": "openai/gpt-oss-120b",
-  "gpt-oss-20b":  "openai/gpt-oss-20b",
 };
 
 const GROQ_MODELS = new Set(Object.keys(GROQ_MODEL_MAP));
@@ -108,17 +103,19 @@ export default function ExperimentPage() {
 
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [currentResponse, setCurrentResponse] = useState("");
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(() => !isRunning && results.length > 0 && progress === 100);
   const [apiError, setApiError] = useState<string | null>(null);
   const [failedCount, setFailedCount] = useState(0);
-  const abortRef = useRef(false);
+  const runIdRef = useRef(0);
 
   useEffect(() => {
     return () => {
-      abortRef.current = true;
+      runIdRef.current += 1;
       setIsRunning(false);
     };
   }, [setIsRunning]);
+
+  const effectiveStrategy = config.customPrompt?.trim() ? "custom" : config.promptStrategy;
 
   const questions =
     selectedQuestions.length > 0
@@ -127,6 +124,9 @@ export default function ExperimentPage() {
 
   const runExperiment = async () => {
     if (isRunning) return;
+    runIdRef.current += 1;
+    const runId = runIdRef.current;
+    const cancelled = () => runIdRef.current !== runId;
     clearResults();
     setFailedCount(0);
     setProgress(0);
@@ -134,11 +134,10 @@ export default function ExperimentPage() {
     setDone(false);
     setApiError(null);
     setIsRunning(true);
-    abortRef.current = false;
     setCurrentIndex(0);
 
     for (let i = 0; i < questions.length; i++) {
-      if (abortRef.current) break;
+      if (cancelled()) break;
 
       const q = questions[i];
       setCurrentIndex(i);
@@ -181,13 +180,14 @@ export default function ExperimentPage() {
           modelResponse = getMockResponse(q.question, config.model, q.answer);
         }
       } catch (err: unknown) {
+        if (cancelled()) break;
         const message = err instanceof Error ? err.message : "Unknown error";
         failed = true;
         setFailedCount((c) => c + 1);
         setApiError(`Question #${q.id} failed: ${message}`);
       }
 
-      if (abortRef.current) break;
+      if (cancelled()) break;
 
       if (failed) {
         setProgress(Math.round(((i + 1) / questions.length) * 100));
@@ -206,7 +206,7 @@ export default function ExperimentPage() {
         ? await judgeResponse(q.question, q.answer, modelResponse)
         : { semanticCorrect: undefined, judgeConfidence: undefined, judgeRationale: undefined };
 
-      if (abortRef.current) break;
+      if (cancelled()) break;
 
       const result: ExperimentResult = {
         questionId: q.id,
@@ -217,7 +217,7 @@ export default function ExperimentPage() {
         isHallucination,
         hallucinationType,
         model: config.model,
-        promptStrategy: config.promptStrategy,
+        promptStrategy: effectiveStrategy,
         ambiguityType: q.ambiguityType,
         semanticCorrect: judgeResult.semanticCorrect,
         judgeConfidence: judgeResult.judgeConfidence,
@@ -229,7 +229,7 @@ export default function ExperimentPage() {
       await new Promise((r) => setTimeout(r, 400));
     }
 
-    if (abortRef.current) return;
+    if (cancelled()) return;
 
     setProgress(100);
     setIsRunning(false);
@@ -237,12 +237,12 @@ export default function ExperimentPage() {
   };
 
   const stopExperiment = () => {
-    abortRef.current = true;
+    runIdRef.current += 1;
     setIsRunning(false);
   };
 
   const reset = () => {
-    abortRef.current = true;
+    runIdRef.current += 1;
     setIsRunning(false);
     clearResults();
     setCurrentIndex(-1);
@@ -263,8 +263,8 @@ export default function ExperimentPage() {
         </div>
         <h1 className="font-display text-3xl font-bold text-white mb-2">Run Experiment</h1>
         <p className="text-dim text-sm">
-          Live evaluation pipeline · {questions.length} questions · {config.model} ·{" "}
-          {config.promptStrategy}
+          {GROQ_MODELS.has(config.model) ? "Live evaluation pipeline" : "Simulated evaluation pipeline"} · {questions.length} questions · {config.model} ·{" "}
+          {effectiveStrategy}
         </p>
       </div>
 
@@ -315,6 +315,8 @@ export default function ExperimentPage() {
               ? `Processing question ${currentIndex + 1}/${questions.length}...`
               : done
               ? "Experiment complete"
+              : results.length > 0
+              ? "Stopped"
               : "Ready"}
           </span>
           <span>{progress}%</span>
@@ -393,7 +395,7 @@ export default function ExperimentPage() {
                 <p className="text-xs text-dim truncate">{r.question}</p>
                 <div className="mt-1 text-[10px] font-mono">
                   <span className="text-muted">GT: </span>
-                  <span className="text-text">{r.groundTruth.substring(0, 60)}...</span>
+                  <span className="text-text">{r.groundTruth.substring(0, 60)}{r.groundTruth.length > 60 ? "..." : ""}</span>
                 </div>
               </div>
             </div>
