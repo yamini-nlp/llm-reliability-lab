@@ -3,15 +3,14 @@ import { medicalDataset, type MedicalQuestion } from "../src/lib/data";
 import { wilsonInterval, accuracyByGroup } from "../src/lib/stats";
 import * as fs from "fs";
 const GROQ_MODEL_MAP: Record<string, string> = {
-  "llama3-8b": "llama-3.1-8b-instant",
-  "llama3-70b": "llama-3.3-70b-versatile",
+  "gpt-oss-20b": "openai/gpt-oss-20b",
   "gpt-oss-120b": "openai/gpt-oss-120b",
 };
-const MODELS = ["llama3-70b"];
+const MODELS = ["gpt-oss-120b"];
 const STRATEGIES = ["zero-shot", "structured", "chain-of-thought"] as const;
 const SAMPLE_SIZE = medicalDataset.length;
 
-const JUDGE_MODEL = "llama-3.3-70b-versatile";
+const JUDGE_MODEL = "openai/gpt-oss-120b";
 const DELAY_MS = 400; 
 function buildPrompt(question: string, strategy: string): string {
   switch (strategy) {
@@ -88,7 +87,9 @@ Respond ONLY with JSON of this exact shape, with no other text:
         { role: "system", content: "You are a strict, careful grading assistant. Output only valid JSON." },
         { role: "user", content: prompt },
       ],
-      max_tokens: 200,
+      max_tokens: 800,
+      reasoning_effort: "low",
+      include_reasoning: false,
     });
 
     const raw = completion.choices[0]?.message?.content?.trim() || "";
@@ -167,7 +168,9 @@ async function main() {
               { role: "system", content: "You are a concise medical expert. Answer questions accurately and briefly." },
               { role: "user", content: prompt },
             ],
-            max_tokens: 1000,
+            max_tokens: 2000,
+            reasoning_effort: "low",
+            include_reasoning: false,
           });
           modelResponse = completion.choices[0]?.message?.content?.trim() || "No response from model.";
         } catch (err) {
