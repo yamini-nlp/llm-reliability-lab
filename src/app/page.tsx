@@ -262,7 +262,7 @@ export default function LandingPage() {
             {[
               { label: "QA Questions", value: medicalDataset.length.toString(), color: "text-accent3" },
               { label: "Prompt Strategies", value: "3", color: "text-danger" },
-              { label: "Live Groq Models", value: "3", color: "text-accent" },
+              { label: "Live Groq Models", value: "2", color: "text-accent" },
               { label: "Categories", value: categories.length.toString(), color: "text-accent2" },
             ].map((stat, i) => (
               <div
