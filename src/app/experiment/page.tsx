@@ -80,8 +80,7 @@ function getMockResponse(question: string, model: string, groundTruth: string): 
 }
 
 const GROQ_MODEL_MAP: Record<string, string> = {
-  "llama3-8b":    "llama-3.1-8b-instant",
-  "llama3-70b":   "llama-3.3-70b-versatile",
+  "gpt-oss-20b":  "openai/gpt-oss-20b",
   "gpt-oss-120b": "openai/gpt-oss-120b",
 };
 
@@ -164,7 +163,7 @@ export default function ExperimentPage() {
                 },
                 { role: "user", content: prompt },
               ],
-              max_tokens: 1000,
+              max_tokens: 2000,
             }),
           });
 
