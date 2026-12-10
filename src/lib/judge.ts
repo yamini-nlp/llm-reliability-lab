@@ -27,7 +27,7 @@ export async function judgeResponse(
   question: string,
   groundTruth: string,
   modelResponse: string,
-  judgeModel = "llama-3.3-70b-versatile"
+  judgeModel = "openai/gpt-oss-120b"
 ): Promise<JudgeResult> {
   try {
     const prompt = `You are grading a medical question answer for semantic correctness.
@@ -52,7 +52,7 @@ Respond ONLY with JSON of this exact shape, with no other text:
           { role: "system", content: "You are a strict, careful grading assistant. Output only valid JSON." },
           { role: "user", content: prompt },
         ],
-        max_tokens: 200,
+        max_tokens: 800,
       }),
     });
 
