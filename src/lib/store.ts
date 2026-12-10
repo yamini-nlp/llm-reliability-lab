@@ -21,7 +21,7 @@ interface AppStore {
 
 export const useAppStore = create<AppStore>((set) => ({
   config: {
-    model: "llama3-8b",
+    model: "gpt-oss-20b",
     promptStrategy: "zero-shot",
     sampleCount: 5,
     customPrompt: "",
