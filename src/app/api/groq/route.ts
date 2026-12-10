@@ -4,8 +4,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const ALLOWED_MODELS = new Set([
-  "llama-3.1-8b-instant",
-  "llama-3.3-70b-versatile",
+  "openai/gpt-oss-20b",
   "openai/gpt-oss-120b",
 ]);
 const ALLOWED_ROLES = new Set(["system", "user", "assistant"]);
@@ -76,6 +75,8 @@ export async function POST(request: Request) {
       model,
       messages: parsedMessages,
       max_tokens: maxTokens,
+      reasoning_effort: "low",
+      include_reasoning: false,
     });
 
     const content = completion.choices[0]?.message?.content?.trim();
