@@ -6,18 +6,10 @@ import { Settings, Cpu, MessageSquare, Hash, ArrowRight, ChevronRight } from "lu
 
 const models = [
   {
-    id: "llama3-8b",
-    name: "Llama 3.1 8B Instant",
-    provider: "Meta (via Groq)",
-    desc: "Fast, low-latency open-weight model. Good baseline for quick runs.",
-    badge: "LIVE API",
-    badgeColor: "text-accent3 border-accent3/20 bg-accent3/5",
-  },
-  {
-    id: "llama3-70b",
-    name: "Llama 3.3 70B Versatile",
-    provider: "Meta (via Groq)",
-    desc: "Larger open-weight model, stronger reasoning, still served at low latency by Groq.",
+    id: "gpt-oss-20b",
+    name: "GPT-OSS 20B",
+    provider: "OpenAI (via Groq)",
+    desc: "Smaller open-weight reasoning model, fast and low-latency. Good baseline for quick runs.",
     badge: "LIVE API",
     badgeColor: "text-accent3 border-accent3/20 bg-accent3/5",
   },
