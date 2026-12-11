@@ -8,6 +8,7 @@ interface ProviderConfig {
   baseUrl: () => string;
   baseUrlEnv: string;
   keyEnv: string;
+  keyEnvAliases: string[];
   tokenParam: "max_tokens" | "max_completion_tokens";
   extra: Record<string, unknown>;
 }
@@ -17,6 +18,7 @@ const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     baseUrl: () => "https://api.groq.com/openai/v1",
     baseUrlEnv: "GROQ_BASE_URL",
     keyEnv: "GROQ_API_KEY",
+    keyEnvAliases: [],
     tokenParam: "max_tokens",
     extra: { reasoning_effort: "low", include_reasoning: false },
   },
@@ -24,6 +26,7 @@ const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     baseUrl: () => "https://generativelanguage.googleapis.com/v1beta/openai",
     baseUrlEnv: "GEMINI_BASE_URL",
     keyEnv: "GEMINI_API_KEY",
+    keyEnvAliases: ["Gemini_API_Key", "GOOGLE_API_KEY"],
     tokenParam: "max_tokens",
     extra: {},
   },
@@ -31,6 +34,7 @@ const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     baseUrl: () => `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID ?? ""}/ai/v1`,
     baseUrlEnv: "CLOUDFLARE_BASE_URL",
     keyEnv: "CLOUDFLARE_API_TOKEN",
+    keyEnvAliases: [],
     tokenParam: "max_tokens",
     extra: {},
   },
@@ -106,7 +110,7 @@ export async function POST(request: Request) {
       : DEFAULT_MAX_TOKENS;
 
   const provider = PROVIDERS[providerId];
-  const apiKey = process.env[provider.keyEnv];
+  const apiKey = [provider.keyEnv, ...provider.keyEnvAliases].map((name) => process.env[name]).find(Boolean);
   if (!apiKey) {
     return Response.json({ error: `${provider.keyEnv} is not configured on the server.` }, { status: 500 });
   }
