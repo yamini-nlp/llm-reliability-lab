@@ -190,15 +190,6 @@ npm run typecheck  # tsc --noEmit
 - **Provider free tiers.** The Gemini option is listed in the app as a free-tier service whose prompts may be used by Google. The app sends the dataset questions and any custom template text, and no patient data.
 - **Not for clinical use.** This is a study tool. It has not been validated for any medical purpose.
 
-## 🛣️ Roadmap
-
-- Run each question several times and show consistency
-- Add sources for every ground-truth answer and a clinical review pass
-- Add a second judge model and report agreement between judges
-- Keep runs across sessions so they can be compared
-- Add CSV or JSON export next to the PDF
-- Add rate limiting, and tests for the scorer and the statistics
-
 ---
 
 <div align="center">
