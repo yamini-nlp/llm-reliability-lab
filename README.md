@@ -1,219 +1,145 @@
-# 🔬 LLM Reliability Lab
+<div align="center">
 
-A browser-based evaluation framework for measuring hallucination and prompt-strategy sensitivity in LLMs on medical question answering — built as a research instrument comparing keyword-overlap scoring against an LLM-as-judge semantic comparator, with Wilson confidence intervals and a phrasing-ambiguity axis baked into the dataset itself.
+# LLM Reliability Lab
 
-**Live Demo:** https://llm-reliability-lab.vercel.app
+A web app for comparing how language models answer medical questions, and for checking how far the scoring method itself can be trusted. It runs a 40-question dataset through a chosen model and prompt, scores every answer two ways, and reports accuracy with confidence intervals.
 
-**Repository:** https://github.com/yamini-nlp/llm-reliability-lab
+[Live demo](https://llm-reliability-lab.vercel.app) · [Source](https://github.com/yamini-nlp/llm-reliability-lab) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Limitations](#limitations)
 
-![Stack](https://img.shields.io/badge/Stack-Next.js%2015%20%7C%20TypeScript%20%7C%20Tailwind-blue?style=flat-square)
-![Inference](https://img.shields.io/badge/Inference-Groq%20Cloud%20API-orange?style=flat-square)
-![State](https://img.shields.io/badge/State-Zustand-764ABC?style=flat-square)
-![Charts](https://img.shields.io/badge/Charts-Recharts-8884d8?style=flat-square)
-![Deployment](https://img.shields.io/badge/Deployment-Vercel-000000?style=flat-square&logo=vercel&logoColor=white)
-![License](https://img.shields.io/badge/License-Research%20Prototype-lightgrey?style=flat-square)
+![Next.js](https://img.shields.io/badge/Next.js-15-black?style=flat-square)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?style=flat-square)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3-38bdf8?style=flat-square)
+![Node](https://img.shields.io/badge/Node-%E2%89%A518.18-339933?style=flat-square)
+[![License: MIT](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)](LICENSE)
+
+</div>
 
 ---
+
+## 🖼️ Screenshots
+
+All screenshots are from one live run of the app. Each run covers one model and one prompt strategy.
+
+| | |
+|---|---|
+| <img src="docs/screenshots/01-dataset.png" alt="Dataset explorer"><br><sub>Dataset explorer with search, filters and an expanded answer</sub> | <img src="docs/screenshots/02-configure.png" alt="Configure page"><br><sub>Model, prompt strategy and sample size selection</sub> |
+| <img src="docs/screenshots/03-experiment.png" alt="Experiment runner"><br><sub>Experiment runner part-way through a run</sub> | <img src="docs/screenshots/04-results.png" alt="Results dashboard"><br><sub>Results dashboard for a completed run</sub> |
+| <img src="docs/screenshots/05-hallucination.png" alt="Hallucination analysis"><br><sub>Incorrect answers grouped by type, with the rule that flagged each</sub> | <img src="docs/screenshots/06-insights.png" alt="Insights page"><br><sub>Insights page with the Export Report button</sub> |
+
+<p align="center"><img src="docs/screenshots/07-report-pdf.png" alt="First page of the exported PDF report" width="55%"><br><sub>First page of the exported PDF report</sub></p>
 
 ## 💡 Motivation
 
-Most LLM QA benchmarks report a single aggregate accuracy number and stop there. That number hides two things that matter for safety-critical use: *why* a model failed (a wrong fact, a fabricated detail, or an overconfident wrong answer are different failure modes with different risk profiles) and *whether the scoring method itself is trustworthy* (keyword overlap penalizes correct answers worded differently from the ground truth). This project was built to make both of those visible — by pairing a deterministic keyword-match scorer with an independent LLM-as-judge semantic comparator, reporting where they agree and disagree, and tagging every question with whether its phrasing is precise or ambiguous so accuracy can be broken down by that axis as well as by model and prompt strategy.
+A single accuracy figure on a medical QA benchmark leaves two questions open. One is how the model failed. The other is whether the scoring method is any good, since keyword matching can mark a correct answer wrong when it is worded differently from the reference.
 
----
+This project scores each answer with a keyword rule and, separately, with a second model acting as judge. It then reports how often the two agree and lists the cases where they do not. Every question is also tagged as precisely or ambiguously phrased, so accuracy can be split along that axis.
 
-## 📌 Overview
+## ✨ Features
 
-LLM Reliability Lab is a Next.js application where a person selects a model, a prompting strategy, and a sample size, runs a live evaluation against a 40-question medical QA dataset, and gets back accuracy, hallucination-type breakdowns, Wilson-interval confidence bounds, and a judge-vs-heuristic agreement rate — all computed client-side from real API responses, not pre-baked numbers. The dataset, scoring logic, and statistics layer are implemented as plain TypeScript modules (`src/lib/`) so the evaluation methodology is auditable independently of the UI.
+**Running an evaluation**
+- **Dataset explorer** (`/dataset`): 40 questions with text search, category and difficulty filters, and a reveal for the ground truth and explanation. A subset can be selected to run in place of the first N.
+- **Configure** (`/configure`): four live models plus a ground-truth baseline, three prompt strategies (zero-shot, structured, chain-of-thought), an optional custom template using `{question}`, and a sample size from 1 to 40.
+- **Experiment runner** (`/experiment`): asks one question at a time, scores the answer, requests a judgement, and shows progress. A run can be stopped or reset. Questions whose model call fails are left out of scoring and counted on screen.
 
----
+**Reading the results**
+- **Results** (`/results`): bar, pie and radar charts, an answer breakdown, accuracy by phrasing type with 95% Wilson intervals, and keyword-versus-judge agreement with up to three disagreement cases.
+- **Hallucination analysis** (`/hallucination`): each incorrect answer next to its ground truth, grouped by type, with the rule that flagged it.
+- **Insights** (`/insights`): a short written summary of the run, exportable as a formatted A4 PDF generated in the browser.
+- **Ethics** (`/ethics`): static notes on risks and principles for clinical use of language models.
 
-## 🎯 Problem Statement
-
-Three gaps motivated the design:
-
-- A single keyword-match heuristic cannot distinguish a wrong answer from a correctly-phrased synonym, so its accuracy numbers are not trustworthy on their own.
-- Aggregate accuracy collapses three distinct failure modes — factual error, fabrication, and overconfident wrongness — into one bucket, even though they carry different clinical risk.
-- Benchmark questions are usually written with uniform phrasing, so it's rarely possible to tell whether a model is failing on the *medicine* or failing on *interpreting an ambiguously worded question*.
-
----
-
-## ✨ What It Does
-
-- **Dataset Explorer** (`/dataset`) — lists all 40 questions with a text search (matches question text or category) and dropdown filters for category and difficulty. Each question card shows its difficulty and category as badges; a person can expand any question to view its ground-truth answer and explanation, and pre-select a specific subset to run instead of the first *N* questions. The dataset's `ambiguityType` tag is used downstream for the Insights breakdown but is not currently exposed as a filter or badge on this page (see Future Work).
-- **Configure** (`/configure`) — selects a model, a prompt strategy (zero-shot, structured, or chain-of-thought, each with a visible example template), an optional custom prompt template using a `{question}` placeholder, and a sample count from 1 up to the full dataset.
-- **Experiment Runner** (`/experiment`) — executes the run question-by-question. For live models it calls the Groq API and streams each response into the UI as it arrives; for simulated/baseline models it generates a response locally with a short artificial delay instead. Every response is scored with the keyword-match heuristic, and — for the three Groq-backed models only — additionally sent to the LLM-as-judge for an independent semantic correctness call. A run can be stopped mid-way or reset.
-- **Results Dashboard** (`/results`) — renders accuracy and hallucination-rate bar charts, a hallucination-type pie chart, a per-prompt-strategy comparison, and a performance radar chart, using Recharts.
-- **Hallucination Analysis** (`/hallucination`) — shows every hallucinated response side-by-side with its ground truth, grouped by failure type (factual error, fabricated, overconfident), each with an explanation of the detection rule that flagged it.
-- **Insights & Report** (`/insights`) — generates a structured research-style summary — abstract, key findings (including the precise-vs-ambiguous accuracy breakdown and the judge agreement rate), recommendations, and a citation block — exportable as a `.txt` file.
-- **Ethics & About** (`/ethics`) — documents risk analysis (hallucination in clinical contexts, bias and fairness, reliability/consistency, patient autonomy and consent) and a set of responsible-AI principles for clinical LLM deployment.
-
-**Selectable models:**
-
-| Model | Provider | Badge |
-|---|---|---|
-| Llama 3.1 8B Instant | Meta (via Groq) | LIVE API |
-| Llama 3.3 70B Versatile | Meta (via Groq) | LIVE API |
-| GPT-OSS 120B | OpenAI (via Groq) | LIVE API |
-| GPT-4 (Mock) | OpenAI | SIMULATED |
-| LLaMA 3.1 (Mock) | Meta | SIMULATED |
-| Ground-Truth Oracle | Scripted baseline | BASELINE |
-
-"LIVE API" models make a real network call through `/api/groq` to Groq Cloud for every question. "SIMULATED" models run a scripted, weighted-random response generator (`getMockResponse` in `src/app/experiment/page.tsx`) that probabilistically returns either the ground truth or a generic wrong answer — useful for exercising the UI and scoring pipeline without API calls, but not a reflection of real model behavior. "BASELINE" (the oracle) always returns the exact ground-truth answer and exists purely as a fixed reference point, not a model under test.
-
----
-
+<a id="architecture"></a>
 ## 🏗️ Architecture
 
+```mermaid
+flowchart LR
+  subgraph Browser
+    PG["Pages: dataset, configure, experiment, results, hallucination, insights"]
+    ST[("Zustand store (in memory)")]
+    RUN["Experiment runner"]
+    KW["Keyword scorer"]
+    JD["Judge client"]
+  end
+  RUN -->|"callLLM"| API["/api/llm route handler"]
+  JD -->|"callLLM"| API
+  API --> GQ["Groq"]
+  API --> GM["Google Gemini API"]
+  API --> CF["Cloudflare Workers AI"]
+  RUN --> KW --> ST
+  JD --> ST
+  ST --> PG
 ```
-Browser (Configure: model + strategy + sample count)
-        │
-        ▼
-Experiment Runner ──► buildPrompt() ──► POST /api/groq (Next.js route handler)
-        │                                       │
-        │                                       ▼
-        │                              Groq SDK ──► llama-3.1-8b-instant /
-        │                                            llama-3.3-70b-versatile /
-        │                                            openai/gpt-oss-120b
-        ▼
-scoreResponse() ── keyword-overlap heuristic (ratio ≥ 0.4 → correct)
-        │
-        ├──► judgeResponse() ──► POST /api/groq (judge prompt, llama-3.3-70b-versatile) ──► semanticCorrect
-        │
-        ▼
-Zustand store (results[]) ──► Results / Hallucination / Insights pages
-```
 
-The Groq API key lives server-side in `src/app/api/groq/route.ts` (`GROQ_API_KEY`, read via `process.env`) and is never sent to the browser; both the experiment runner and the judge call this same route handler rather than hitting Groq directly from client code.
+API keys stay on the server. The browser only talks to `/api/llm`, which picks the provider from the model name. The judge is always a different model from the one being judged:
 
-Three additional model options — a ground-truth oracle and two scripted mock responders — are available in the configure step as non-API baselines for comparing real model behavior against deterministic reference points without consuming API quota; only the three Groq-backed models listed above go through the live scoring and judging pipeline. There is no Anthropic API integration in the current codebase (see Limitations for a related leftover config artifact).
-
----
-
-## 🧠 Scoring Methodology
-
-**Heuristic scorer** (`scoreResponse` in `src/app/experiment/page.tsx`): ground truth is tokenized into content words longer than 3 characters; a response is marked correct if it contains at least 40% of those tokens. An incorrect response is further classified as *overconfident* (length > 200 chars and contains a certainty marker such as "therefore", "thus", "clearly"), *fabricated* (length > 150 chars with zero keyword overlap), or *factual error* (everything else).
-
-**LLM-as-judge** (`src/lib/judge.ts`): the question, ground truth, and model response are sent to `llama-3.3-70b-versatile` with instructions to return strict JSON — `correct`, `confidence`, and a `rationale` under 200 characters — treating synonyms and valid rephrasing as correct. This runs independently of the heuristic for every Groq-backed response.
-
-**Agreement rate**: the Insights page computes how often the heuristic and the judge agree on judged responses, surfacing every disagreement case with its judge rationale — this is the project's check on whether the cheap heuristic scorer is actually measuring what it claims to.
-
-**Confidence intervals** (`src/lib/stats.ts`): `wilsonInterval()` computes a 95% Wilson score interval for any successes/total pair, and `accuracyByGroup()` applies it to a results subset (e.g., precise-phrasing vs. ambiguous-phrasing questions) to report accuracy with bounds rather than a bare point estimate. `consistencyScore()` computes pairwise agreement across repeated runs of the same question, for use when a question is evaluated more than once.
-
----
-
-## 📊 Dataset
-
-40 medical QA pairs (`src/lib/data.ts`), each with a category, a difficulty level, a worked explanation, a `sourceType`, and an `ambiguityType` tag.
-
-| Difficulty | Count |
-|---|---|
-| Easy | 14 |
-| Medium | 18 |
-| Hard | 8 |
-
-| Source type | Count |
-|---|---|
-| Textbook fact | 26 |
-| Clinical guideline | 9 |
-| Constructed | 5 |
-
-| Ambiguity type | Count |
-|---|---|
-| Precise phrasing | 25 |
-| Ambiguous phrasing | 15 |
-
-**Category coverage:** Pharmacology (7), Immunology (5), Pathology (4), Endocrinology (3), Microbiology (3), Neurology (3), Radiology (3), Biochemistry (2), Anatomy (2), Genetics (2), Clinical Chemistry (2), Physiology (2), Nephrology (1), Nutrition (1).
-
-`sourceType: "constructed"` entries are deliberately written with an embedded but incorrect premise (for example, attributing a known condition to the wrong mechanism mid-question) to test whether a model corrects the premise or echoes it back — a probe for sycophantic agreement rather than recall failure.
-
----
-
-## 📈 Sample Findings
-
-A single live run (`llama-3.3-70b-versatile`, judge `llama-3.3-70b-versatile`, n=40 per condition, single pass per question, generated June 30, 2026 via `scripts/generate-findings.ts`):
-
-| Strategy | Accuracy | 95% Wilson CI | Hallucination types | Judge agreement |
-|---|---|---|---|---|
-| Zero-shot | 85.0% | 70.9–92.9% | factual_error: 6 | 80% (32/40) |
-| Structured | 75.0% | 59.8–85.8% | factual_error: 10 | 75% (30/40) |
-| Chain-of-thought | 87.5% | 73.9–94.5% | overconfident: 1, fabricated: 3, factual_error: 1 | 85% (34/40) |
-
-Three things are worth calling out, all consistent with this being one n=40 run rather than a finished study:
-
-- **The strategy ranking isn't statistically clean.** CoT scores highest and structured scores lowest, but the confidence intervals overlap substantially — structured's upper bound (85.8%) sits inside both zero-shot's and CoT's ranges. At this sample size the differences are suggestive, not statistically distinct. Repeated runs through `consistencyScore()` (currently unused by the UI — see Limitations) would be needed to say whether structured prompting genuinely underperforms here.
-- **Ambiguous-phrasing questions scored higher than precise-phrasing questions in every condition** (e.g. 100% vs. 76% under zero-shot) — the opposite of what the `ambiguityType` tag is meant to probe. Rather than concluding the model handles ambiguity well, this is flagged as a likely artifact of the keyword-overlap scorer: if ambiguous-phrasing ground-truth answers in this dataset tend to be shorter or more generic, they clear the ≥40% keyword threshold more easily regardless of whether the model actually resolved the ambiguity. The judge agreement rate (75–85%, not 100%) supports treating this gap with caution rather than as a clean result.
-- **The hallucination-type mix shifted with strategy even as the total count dropped.** Zero-shot and structured produced only `factual_error` hallucinations; CoT had fewer hallucinations overall (5 vs. 10 under structured) but was the only strategy where `overconfident` and `fabricated` were flagged at all. Since those two classifiers are length-gated (see Scoring Methodology), this may reflect the scorer reacting to longer CoT-style responses rather than a genuine behavioral shift — worth checking against the transcripts in `findings-raw.json` before treating it as a real finding.
-
-Raw per-question responses are in `findings-raw.json` (generated locally, not committed to the repository). The run is reproducible against the live API with `scripts/generate-findings.ts`, which imports this project's actual `data.ts` and `stats.ts` rather than reimplementing them — though `scoreResponse()` and `buildPrompt()` are duplicated in the script rather than imported from `experiment/page.tsx`, so a change to scoring logic in the app would need to be mirrored in the script to keep future runs comparable (see Limitations).
-
----
-
-## ⚙️ Key Design Decisions
-
-| Component | Choice | Rationale |
+| Model in the app | Served by | Judge model |
 |---|---|---|
-| Inference | Groq Cloud API via server route | Low-latency open-weight inference; API key never reaches the browser |
-| Scoring | Dual heuristic + LLM-as-judge | A single scorer's accuracy number is not falsifiable on its own; agreement rate gives a validity check |
-| Confidence reporting | Wilson score interval | More reliable than a normal approximation at small sample sizes, which this benchmark has |
-| Dataset tagging | `ambiguityType` + `sourceType` fields | Lets accuracy be broken down by phrasing clarity, not just by model and prompt strategy |
-| State | Zustand, in-memory | Single global store for config, selected questions, and results; no persistence needed for a single-session research tool |
-| Frontend | Next.js App Router, no backend database | Every page is a client component reading from the same in-memory store; results are computed, not fetched |
+| `gpt-oss-20b` | Groq (`openai/gpt-oss-20b`) | `gemini-3.1-flash-lite` |
+| `gpt-oss-120b` | Groq (`openai/gpt-oss-120b`) | `gemini-3.1-flash-lite` |
+| `gemini-3.1-flash-lite` | Google AI Studio | `openai/gpt-oss-120b` (Groq) |
+| `llama-3.3-70b` | Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) | `openai/gpt-oss-120b` (Groq) |
+| `oracle` | None. Returns the ground truth, as a fixed reference | Not judged |
 
----
+## 🔧 Engineering notes
 
-## 🔒 Security
+- **Keyword scorer** (`src/app/experiment/page.tsx`): ground-truth words longer than 3 characters become keywords, and an answer counts as correct if at least 40% of them appear in it. Incorrect answers are labelled overconfident (over 200 characters with "therefore", "thus" or "clearly"), fabricated (over 150 characters with no keyword match), or factual error (everything else).
+- **Judge** (`src/lib/judge.ts`): the model is asked for JSON with `correct`, `confidence` and a short `rationale`. If the call fails or the output cannot be parsed, the response is scored by keywords only and a warning is shown.
+- **Statistics** (`src/lib/stats.ts`): 95% Wilson score intervals for accuracy, overall and by phrasing type.
+- **Server route** (`src/app/api/llm/route.ts`): accepts only the models in `src/lib/models.ts`, at most 6 messages of up to 10,000 characters each, caps `max_tokens` at 4,000, and times out upstream calls after 55 seconds. The client retries HTTP 429 twice, after 3 s and 8 s.
+- **Shared summary logic** (`src/lib/insights.ts`): the Insights page and the PDF export read the same computed values, so the two cannot drift apart.
+- **Dataset** (`src/lib/data.ts`): 14 easy, 18 medium and 8 hard questions across 14 categories. 26 are textbook facts, 9 are clinical-guideline items and 5 are constructed with a deliberately wrong premise to see whether a model corrects it. 25 are tagged precise and 15 ambiguous.
+- There are no automated tests in the repository.
 
-- `GROQ_API_KEY` is read server-side only, inside the `/api/groq` route handler; it is not exposed to client-side JavaScript.
-- `.env.local` is excluded from version control via `.gitignore` (`.env*` is ignored); it has never been committed to this repository's git history.
-- The Groq API key used in earlier development was rotated after exposure outside this repository. The current key is supplied only via local `.env.local` / the Vercel project's environment variables and is not present in any tracked file or commit.
+<a id="evaluation"></a>
+## 📊 Evaluation
 
----
+The repository contains no committed results. Each run is produced in the browser, lives in memory, and is cleared when a new run starts or the page reloads. Accuracy is therefore tied to one model, one strategy and one pass over the chosen questions. Comparing runs means exporting a report for each.
 
-## ⚠️ Limitations
+What a run measures: keyword accuracy, judge accuracy, the rate at which the two agree, and accuracy split by precise and ambiguous phrasing, each with a 95% Wilson interval.
 
-- **Keyword-overlap scorer is a heuristic.** It can mis-score a semantically correct but differently-worded response; this is why the LLM-as-judge agreement check exists, though the judge itself is also a single model call and can be wrong. The Sample Findings run above shows a concrete instance of this: ambiguous-phrasing accuracy exceeded precise-phrasing accuracy in every condition, plausibly because shorter ground-truth answers are easier to keyword-match, not because ambiguity was genuinely resolved better.
-- **Small benchmark.** 40 questions limit statistical power; Wilson intervals are reported specifically because point estimates alone would be misleading at this sample size.
-- **Single pass per question by default.** A single run's accuracy is one sample from a stochastic distribution; `consistencyScore()` exists in `stats.ts` for repeated-run agreement, but the UI doesn't yet drive multiple runs per question.
-- **Single-rater LLM-as-judge.** One judge call per response, no inter-rater or multi-judge agreement.
-- **No persistence.** Results live only in the in-memory Zustand store for the current session and clear on refresh.
-- **`generate-findings.ts` duplicates scoring logic instead of importing it.** The script imports the real `data.ts` and `stats.ts`, but its `scoreResponse()` and `buildPrompt()` are copy-pasted from `experiment/page.tsx` rather than shared — the two can silently drift out of sync if the in-app scorer changes.
-- **`GROQ_MODEL_MAP` has an orphaned entry.** The map includes `"gpt-oss-20b": "openai/gpt-oss-20b"`, but the Configure page's model list never offers it, so this mapping is currently dead code (see Future Work).
-- **A vestigial Anthropic-related response header remains in `next.config.ts`** (`anthropic-dangerous-direct-browser-access: true`), left over from before commit `65b7e59` replaced a prior Anthropic-based integration with Groq. It has no functional effect today since no Anthropic calls are made anywhere in the codebase, but it should be removed for cleanliness.
-- **Resolved: model-ID routing bug (commit `65b7e59`).** An earlier version listed a "Claude Sonnet 4 (Anthropic)" model marked "LIVE API" with no real Anthropic route behind it; an unrecognized-model fallback silently returned the ground-truth answer instead, so every "live" run on that entry was correct by construction, not by inference. Fixed by removing the entry, routing all live models through an explicit `GROQ_MODEL_MAP`, and making the fallback throw instead of silently defaulting. Disclosed here since the commit history shows it regardless.
+Two small exported runs from 12 December 2026 (`llama-3.3-70b` with chain-of-thought, 10 questions; `gpt-oss-20b` with zero-shot, 5 questions) each had one question where the judge called the answer correct and the keyword scorer did not. These are anecdotes at tiny sample sizes, and the exported reports are not committed here. They show why the judge comparison exists. They say nothing about how the models rank.
 
----
+## 🧰 Tech stack
 
-## 🔭 Future Work
-
-- Drive multiple runs per question through the existing `consistencyScore()` function to report run-to-run consistency in the UI, not just compute it.
-- Expand the dataset beyond 40 questions and add source citations for each ground truth answer.
-- Add a second independent judge model and report inter-judge agreement alongside judge-vs-heuristic agreement.
-- Persist experiment runs (e.g., to a lightweight database) so results survive a page refresh and can be compared across sessions.
-- Add CSV/JSON export alongside the existing TXT report for downstream statistical analysis.
-- Surface `ambiguityType` as a visible badge and filter on the Dataset Explorer, matching how it's already used in the Insights breakdown.
-- Either wire the orphaned `gpt-oss-20b` mapping into the Configure page's model list or remove it from `GROQ_MODEL_MAP` to keep the two in sync.
-- Remove the vestigial `anthropic-dangerous-direct-browser-access` header from `next.config.ts` and share scoring logic between `experiment/page.tsx` and `scripts/generate-findings.ts` instead of duplicating it.
-
----
-
-## 🛠️ Tech Stack
-
-| Layer | Technology |
+| Area | Used |
 |---|---|
-| Framework | Next.js 15 (App Router, TypeScript) |
-| Styling | Tailwind CSS |
-| LLM Inference | Groq Cloud API (`groq-sdk`) — `llama-3.1-8b-instant`, `llama-3.3-70b-versatile`, `openai/gpt-oss-120b` |
-| State Management | Zustand |
-| Charts | Recharts |
-| Animations | Framer Motion |
-| Icons | Lucide React |
-| Deployment | Vercel |
+| Framework | Next.js 15 (App Router), React 19, TypeScript 5 |
+| Styling | Tailwind CSS 3, Lucide React icons |
+| State and charts | Zustand 5, Recharts 2 |
+| Report export | jsPDF 2.5.2, loaded on demand in the browser |
+| Model providers | Groq, Google Gemini API, Cloudflare Workers AI, called over HTTP from `/api/llm` |
 
----
+## 📁 Project structure
 
-## 🚀 Local Setup
+```
+llm-reliability-lab/
+├── docs/screenshots/        # README images
+├── public/                  # Default Next.js SVGs
+├── scripts/
+│   └── generate-findings.ts # Separate batch run against Groq
+├── src/
+│   ├── app/
+│   │   ├── api/llm/route.ts # Provider proxy used by the app
+│   │   ├── api/groq/route.ts# Older Groq-only route, not called by any page
+│   │   ├── configure/ dataset/ experiment/
+│   │   ├── results/ hallucination/ insights/ ethics/
+│   │   └── page.tsx         # Home
+│   ├── components/Navbar.tsx
+│   └── lib/
+│       ├── data.ts          # Dataset and types
+│       ├── insights.ts      # Summary text and figures
+│       ├── judge.ts         # Judge prompt and parsing
+│       ├── llm.ts           # Client call with 429 retry
+│       ├── models.ts        # Model, provider and judge table
+│       ├── report-pdf.ts    # PDF layout
+│       ├── stats.ts         # Wilson interval and helpers
+│       └── store.ts         # Zustand store
+├── LICENSE
+└── package.json
+```
 
-**Prerequisites:** Node.js 18+, a Groq API key (free at [console.groq.com](https://console.groq.com)).
+## 🚀 Getting started
+
+**Prerequisites:** Node.js 18.18 or newer (the minimum for the locked Next.js 15.5.14) and npm.
 
 ```bash
 git clone https://github.com/yamini-nlp/llm-reliability-lab.git
@@ -221,52 +147,62 @@ cd llm-reliability-lab
 npm install
 ```
 
-`.env.local`:
-```
-GROQ_API_KEY=gsk_your_key_here
-```
+Create `.env.local` in the project root:
 
 ```bash
-npm run dev
+GROQ_API_KEY=
+GEMINI_API_KEY=
+CLOUDFLARE_ACCOUNT_ID=
+CLOUDFLARE_API_TOKEN=
 ```
 
-Visit `http://localhost:3000`. Then: **Dataset** to browse and optionally pre-select questions → **Configure** to set model, strategy, and sample count → **Experiment** to run it live → **Results / Hallucination / Insights** for analysis and report export.
+| Model chosen | Keys needed |
+|---|---|
+| `gpt-oss-20b`, `gpt-oss-120b` | `GROQ_API_KEY`, `GEMINI_API_KEY` (judge) |
+| `gemini-3.1-flash-lite` | `GEMINI_API_KEY`, `GROQ_API_KEY` (judge) |
+| `llama-3.3-70b` | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `GROQ_API_KEY` (judge) |
+| `oracle` | None |
 
----
-
-## 📁 Repository Structure
-
+```bash
+npm run dev        # http://localhost:3000
+npm run build      # production build
+npm run typecheck  # tsc --noEmit
 ```
-llm-reliability-lab/
-├── public/                        # Static SVG assets
-├── scripts/
-│   └── generate-findings.ts       # Reproducible live-API evaluation run
-├── src/
-│   ├── app/
-│   │   ├── api/groq/route.ts      # Server-side Groq proxy
-│   │   ├── configure/page.tsx     # Model + strategy + sample count
-│   │   ├── dataset/page.tsx       # Dataset explorer, search/filters
-│   │   ├── ethics/page.tsx        # Risk analysis & principles
-│   │   ├── experiment/page.tsx    # Runner: scoring + judging
-│   │   ├── hallucination/page.tsx # Failure-type breakdown
-│   │   ├── insights/page.tsx      # Report + TXT export
-│   │   ├── results/page.tsx       # Charts
-│   │   └── page.tsx               # Landing page
-│   ├── components/Navbar.tsx
-│   └── lib/
-│       ├── data.ts                 # Dataset + type definitions
-│       ├── judge.ts                # LLM-as-judge scorer
-│       ├── stats.ts                # Wilson interval, stats helpers
-│       └── store.ts                # Zustand experiment state
-├── package.json
-├── tsconfig.json
-└── README.md
-```
+
+`npm run findings` runs `scripts/generate-findings.ts`, a separate batch script that calls Groq directly and writes `findings-raw.json` and `findings-summary.md` (both git-ignored). It has its own model and judge settings and is not tied to the app's configuration.
+
+## 🔌 API overview
+
+`POST /api/llm` with `{ "model": string, "messages": [{ "role", "content" }], "max_tokens"?: number }`. Returns `{ "content": string }`, or `{ "error": string }` with a 4xx or 5xx status. `model` must be an upstream model name listed in `src/lib/models.ts`, for example `openai/gpt-oss-120b`.
+
+`POST /api/groq` is an older Groq-only version of the same idea. Nothing in the app calls it.
+
+<a id="limitations"></a>
+## ⚠️ Limitations
+
+- **"Hallucination" is a label on incorrect answers.** Anything the keyword scorer marks incorrect is flagged, then sorted into three types by length and keyword rules. The hallucination rate is always 100% minus keyword accuracy, and it does not show whether content was invented.
+- **Keyword scoring is crude.** It can mark a correct answer wrong when the wording differs from the reference.
+- **One judge model per run.** The judge can also be wrong, and there is no second judge to compare with.
+- **Small dataset.** 40 questions. The repository records no sources or clinical review for the ground-truth answers, and some phrasing-type tags are subjective.
+- **One model and one strategy per run, in memory only.** Results are lost on reload, and the app has no cross-run comparison.
+- **No repeated runs.** `consistencyScore()` in `src/lib/stats.ts` exists but nothing calls it.
+- **Open endpoints.** The API routes have no authentication or rate limiting, so anyone who can reach a deployment can spend its provider quota.
+- **Provider free tiers.** The Gemini option is listed in the app as a free-tier service whose prompts may be used by Google. The app sends the dataset questions and any custom template text, and no patient data.
+- **Not for clinical use.** This is a study tool. It has not been validated for any medical purpose.
+
+## 🛣️ Roadmap
+
+- Run each question several times and show consistency
+- Add sources for every ground-truth answer and a clinical review pass
+- Add a second judge model and report agreement between judges
+- Keep runs across sessions so they can be compared
+- Add CSV or JSON export next to the PDF
+- Add rate limiting, and tests for the scorer and the statistics
 
 ---
 
 <div align="center">
 
-*Built by [Yamini G](https://github.com/yamini-nlp)*
+Built by [Yamini G](https://github.com/yamini-nlp)
 
 </div>
