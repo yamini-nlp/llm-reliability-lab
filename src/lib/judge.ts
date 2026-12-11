@@ -4,6 +4,7 @@ export interface JudgeResult {
   semanticCorrect: boolean | undefined;
   judgeConfidence: number | undefined;
   judgeRationale: string;
+  error?: string;
 }
 
 function extractJson(raw: string): unknown {
@@ -52,16 +53,26 @@ Respond ONLY with JSON of this exact shape, with no other text:
         { role: "system", content: "You are a strict, careful grading assistant. Output only valid JSON." },
         { role: "user", content: prompt },
       ],
-      800
+      1500
     );
-  } catch {
-    return { semanticCorrect: undefined, judgeConfidence: undefined, judgeRationale: "judge_api_error" };
+  } catch (err) {
+    return {
+      semanticCorrect: undefined,
+      judgeConfidence: undefined,
+      judgeRationale: "judge_api_error",
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 
   const parsed = extractJson(raw) as { correct?: unknown; confidence?: unknown; rationale?: unknown } | null;
 
   if (!parsed || typeof parsed.correct !== "boolean") {
-    return { semanticCorrect: undefined, judgeConfidence: undefined, judgeRationale: "judge_parse_error" };
+    return {
+      semanticCorrect: undefined,
+      judgeConfidence: undefined,
+      judgeRationale: "judge_parse_error",
+      error: `Judge returned unparseable output: ${raw.slice(0, 160)}`,
+    };
   }
 
   const confidence =
