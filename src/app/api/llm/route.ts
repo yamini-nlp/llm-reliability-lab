@@ -29,7 +29,7 @@ const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     baseUrl: () => "https://generativelanguage.googleapis.com/v1beta",
     baseUrlEnv: "GEMINI_BASE_URL",
     keyEnv: "GEMINI_API_KEY",
-    keyEnvAliases: ["Gemini_API_Key", "GOOGLE_API_KEY"],
+    keyEnvAliases: ["Gemini_API_Key", "GOOGLE_API_KEY", "llm_api_key", "LLM_API_KEY"],
     tokenParam: "max_tokens",
     extra: {},
   },
