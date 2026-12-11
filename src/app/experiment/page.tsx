@@ -87,6 +87,7 @@ export default function ExperimentPage() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [failedCount, setFailedCount] = useState(0);
   const [judgeFailedCount, setJudgeFailedCount] = useState(0);
+  const [judgeError, setJudgeError] = useState<string | null>(null);
   const runIdRef = useRef(0);
 
   useEffect(() => {
@@ -114,6 +115,7 @@ export default function ExperimentPage() {
     clearResults();
     setFailedCount(0);
     setJudgeFailedCount(0);
+    setJudgeError(null);
     setProgress(0);
     setCurrentResponse("");
     setDone(false);
@@ -182,6 +184,7 @@ export default function ExperimentPage() {
 
       if (judgeResult.judgeRationale === "judge_api_error" || judgeResult.judgeRationale === "judge_parse_error") {
         setJudgeFailedCount((c) => c + 1);
+        if ("error" in judgeResult && judgeResult.error) setJudgeError(judgeResult.error);
       }
 
       const result: ExperimentResult = {
@@ -228,6 +231,7 @@ export default function ExperimentPage() {
     setApiError(null);
     setFailedCount(0);
     setJudgeFailedCount(0);
+    setJudgeError(null);
   };
 
   const currentQ = currentIndex >= 0 ? questions[currentIndex] : null;
@@ -255,7 +259,7 @@ export default function ExperimentPage() {
 
       {judgeFailedCount > 0 && judgeModel && (
         <div className="mb-4 p-4 rounded-xl border border-warn/30 bg-warn/5 text-warn text-xs font-mono">
-          ⚠ LLM-as-judge ({judgeModel}) failed for {judgeFailedCount} {judgeFailedCount === 1 ? "response" : "responses"}; those were scored by the keyword heuristic only. Check that the judge provider&apos;s API key is set.
+          ⚠ LLM-as-judge ({judgeModel}) failed for {judgeFailedCount} {judgeFailedCount === 1 ? "response" : "responses"}; those were scored by the keyword heuristic only.{judgeError ? ` Reason: ${judgeError}` : " Check that the judge provider's API key is set."}
         </div>
       )}
 
