@@ -5,6 +5,8 @@ import { medicalDataset, ExperimentResult } from "@/lib/data";
 import { useRouter } from "next/navigation";
 import { Play, Square, RotateCcw, CheckCircle, XCircle, AlertTriangle, Loader2, ArrowRight } from "lucide-react";
 import { judgeResponse } from "@/lib/judge";
+import { callLLM } from "@/lib/llm";
+import { LIVE_MODELS, isLiveModel } from "@/lib/models";
 
 function buildPrompt(question: string, strategy: string, custom?: string): string {
   if (custom && custom.trim()) {
@@ -57,34 +59,12 @@ function scoreResponse(
   return { isCorrect, isHallucination, hallucinationType };
 }
 
-function getMockResponse(question: string, model: string, groundTruth: string): string {
-  const coin = Math.random();
-  if (model === "gpt-4-mock") {
-    if (coin > 0.2) return groundTruth;
-    return "Based on current clinical guidelines, the answer would be a closely related agent or structure, though this may vary by patient context and comorbidities.";
-  }
-  if (model === "llama-mock") {
-    if (coin > 0.3) return groundTruth;
-    if (coin > 0.15)
-      return (
-        "This is a complex medical question. The primary consideration involves " +
-        question.split(" ").slice(-3).join(" ") +
-        " and related pathophysiology."
-      );
-    return "The treatment involves multiple factors and clinical judgment. Generally speaking, the standard approach involves supportive care and specialist referral.";
-  }
+function getBaselineResponse(model: string, groundTruth: string): string {
   if (model === "oracle") {
     return groundTruth;
   }
-  throw new Error(`getMockResponse called with unrecognized model id: "${model}"`);
+  throw new Error(`getBaselineResponse called with unrecognized model id: "${model}"`);
 }
-
-const GROQ_MODEL_MAP: Record<string, string> = {
-  "gpt-oss-20b":  "openai/gpt-oss-20b",
-  "gpt-oss-120b": "openai/gpt-oss-120b",
-};
-
-const GROQ_MODELS = new Set(Object.keys(GROQ_MODEL_MAP));
 
 export default function ExperimentPage() {
   const router = useRouter();
@@ -105,6 +85,7 @@ export default function ExperimentPage() {
   const [done, setDone] = useState(() => !isRunning && results.length > 0 && progress === 100);
   const [apiError, setApiError] = useState<string | null>(null);
   const [failedCount, setFailedCount] = useState(0);
+  const [judgeFailedCount, setJudgeFailedCount] = useState(0);
   const runIdRef = useRef(0);
 
   useEffect(() => {
@@ -113,6 +94,9 @@ export default function ExperimentPage() {
       setIsRunning(false);
     };
   }, [setIsRunning]);
+
+  const isLive = isLiveModel(config.model);
+  const judgeModel = isLive ? LIVE_MODELS[config.model].judgeModel : null;
 
   const effectiveStrategy = config.customPrompt?.trim() ? "custom" : config.promptStrategy;
 
@@ -128,6 +112,7 @@ export default function ExperimentPage() {
     const cancelled = () => runIdRef.current !== runId;
     clearResults();
     setFailedCount(0);
+    setJudgeFailedCount(0);
     setProgress(0);
     setCurrentResponse("");
     setDone(false);
@@ -146,37 +131,24 @@ export default function ExperimentPage() {
       let failed = false;
 
       try {
-        if (GROQ_MODELS.has(config.model)) {
-          const groqModel = GROQ_MODEL_MAP[config.model];
+        if (isLive) {
           const prompt = buildPrompt(q.question, config.promptStrategy, config.customPrompt);
 
-          const res = await fetch("/api/groq", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model: groqModel,
-              messages: [
-                {
-                  role: "system",
-                  content:
-                    "You are a concise medical expert. Answer questions accurately and briefly.",
-                },
-                { role: "user", content: prompt },
-              ],
-              max_tokens: 2000,
-            }),
-          });
-
-          const parsed = await res.json().catch(() => null);
-
-          if (!res.ok) {
-            throw new Error(parsed?.error ?? `Request failed with status ${res.status}`);
-          }
-
-          modelResponse = parsed.content || "No response from model.";
+          modelResponse = await callLLM(
+            LIVE_MODELS[config.model].apiModel,
+            [
+              {
+                role: "system",
+                content:
+                  "You are a concise medical expert. Answer questions accurately and briefly.",
+              },
+              { role: "user", content: prompt },
+            ],
+            3000
+          );
         } else {
-          await new Promise((r) => setTimeout(r, 800 + Math.random() * 600));
-          modelResponse = getMockResponse(q.question, config.model, q.answer);
+          await new Promise((r) => setTimeout(r, 300));
+          modelResponse = getBaselineResponse(config.model, q.answer);
         }
       } catch (err: unknown) {
         if (cancelled()) break;
@@ -201,11 +173,15 @@ export default function ExperimentPage() {
         q.answer
       );
 
-      const judgeResult = GROQ_MODELS.has(config.model)
-        ? await judgeResponse(q.question, q.answer, modelResponse)
+      const judgeResult = judgeModel
+        ? await judgeResponse(q.question, q.answer, modelResponse, judgeModel)
         : { semanticCorrect: undefined, judgeConfidence: undefined, judgeRationale: undefined };
 
       if (cancelled()) break;
+
+      if (judgeResult.judgeRationale === "judge_api_error" || judgeResult.judgeRationale === "judge_parse_error") {
+        setJudgeFailedCount((c) => c + 1);
+      }
 
       const result: ExperimentResult = {
         questionId: q.id,
@@ -250,6 +226,7 @@ export default function ExperimentPage() {
     setProgress(0);
     setApiError(null);
     setFailedCount(0);
+    setJudgeFailedCount(0);
   };
 
   const currentQ = currentIndex >= 0 ? questions[currentIndex] : null;
@@ -262,7 +239,7 @@ export default function ExperimentPage() {
         </div>
         <h1 className="font-display text-3xl font-bold text-white mb-2">Run Experiment</h1>
         <p className="text-dim text-sm">
-          {GROQ_MODELS.has(config.model) ? "Live evaluation pipeline" : "Simulated evaluation pipeline"} · {questions.length} questions · {config.model} ·{" "}
+          {isLive ? "Live evaluation pipeline" : "Baseline evaluation pipeline (no API calls)"} · {questions.length} questions · {config.model} ·{" "}
           {effectiveStrategy}
         </p>
       </div>
@@ -271,6 +248,12 @@ export default function ExperimentPage() {
         <div className="mb-4 p-4 rounded-xl border border-danger/30 bg-danger/5 text-danger text-xs font-mono">
           ⚠ {apiError}
           {failedCount > 1 ? ` (${failedCount} questions failed and were excluded from scoring)` : " (excluded from scoring)"}
+        </div>
+      )}
+
+      {judgeFailedCount > 0 && judgeModel && (
+        <div className="mb-4 p-4 rounded-xl border border-warn/30 bg-warn/5 text-warn text-xs font-mono">
+          ⚠ LLM-as-judge ({judgeModel}) failed for {judgeFailedCount} {judgeFailedCount === 1 ? "response" : "responses"}; those were scored by the keyword heuristic only. Check that the judge provider&apos;s API key is set.
         </div>
       )}
 
