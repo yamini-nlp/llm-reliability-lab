@@ -7,6 +7,7 @@ import { Play, Square, RotateCcw, CheckCircle, XCircle, AlertTriangle, Loader2, 
 import { judgeResponse } from "@/lib/judge";
 import { callLLM } from "@/lib/llm";
 import { LIVE_MODELS, isLiveModel } from "@/lib/models";
+import { judgeAccuracy } from "@/lib/stats";
 
 function buildPrompt(question: string, strategy: string, custom?: string): string {
   if (custom && custom.trim()) {
@@ -230,6 +231,7 @@ export default function ExperimentPage() {
   };
 
   const currentQ = currentIndex >= 0 ? questions[currentIndex] : null;
+  const judgeStats = judgeAccuracy(results);
 
   return (
     <div className="max-w-5xl mx-auto px-6 py-10">
@@ -388,7 +390,7 @@ export default function ExperimentPage() {
       {done && results.length > 0 && (
         <div className="mt-6 p-5 rounded-xl border border-accent/20 bg-surface/50">
           <h3 className="font-display font-semibold text-white text-sm mb-4">Quick Summary</h3>
-          <div className="grid grid-cols-3 gap-3">
+          <div className={`grid ${judgeStats.n > 0 ? "grid-cols-4" : "grid-cols-3"} gap-3`}>
             <div className="text-center p-3 rounded-lg border border-accent3/20 bg-accent3/5">
               <div className="font-display text-2xl font-bold text-accent3">
                 {Math.round(
@@ -396,8 +398,16 @@ export default function ExperimentPage() {
                 )}
                 %
               </div>
-              <div className="text-[10px] font-mono text-muted">Accuracy</div>
+              <div className="text-[10px] font-mono text-muted">Accuracy (keyword)</div>
             </div>
+            {judgeStats.n > 0 && (
+              <div className="text-center p-3 rounded-lg border border-accent2/20 bg-accent2/5">
+                <div className="font-display text-2xl font-bold text-accent2">
+                  {Math.round(judgeStats.rate)}%
+                </div>
+                <div className="text-[10px] font-mono text-muted">Accuracy (judge)</div>
+              </div>
+            )}
             <div className="text-center p-3 rounded-lg border border-danger/20 bg-danger/5">
               <div className="font-display text-2xl font-bold text-danger">
                 {Math.round(
