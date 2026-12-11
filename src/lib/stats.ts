@@ -31,6 +31,21 @@ export function wilsonInterval(successes: number, total: number, z = 1.96): { lo
     return { rate, lower, upper, n };
   }
   
+  export function judgeAccuracy(results: { semanticCorrect?: boolean }[]): { rate: number; lower: number; upper: number; n: number } {
+    const judged = results.filter((r) => r.semanticCorrect !== undefined);
+
+    if (judged.length === 0) {
+      return { rate: 0, lower: 0, upper: 0, n: 0 };
+    }
+
+    const n = judged.length;
+    const successes = judged.filter((r) => r.semanticCorrect === true).length;
+    const rate = Math.round((successes / n) * 1000) / 10;
+    const { lower, upper } = wilsonInterval(successes, n);
+
+    return { rate, lower, upper, n };
+  }
+
   export function consistencyScore(resultsByQuestionId: Record<number, boolean[]>): number {
     const agreementRates: number[] = [];
   
