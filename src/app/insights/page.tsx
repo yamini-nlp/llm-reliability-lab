@@ -222,7 +222,7 @@ LLM Reliability Lab | AI Safety Research
           <section className="p-4 rounded-xl border border-border bg-surface/30">
             <div className="text-[10px] font-mono text-muted mb-2">CITATION</div>
             <p className="text-[11px] font-mono text-muted leading-relaxed">
-              LLM Reliability Lab. ({new Date().getFullYear()}). Evaluating Large Language Model Reliability in Medical Question Answering. Research Prototype. Built with Next.js + Groq Cloud API.
+              LLM Reliability Lab. ({new Date().getFullYear()}). Evaluating Large Language Model Reliability in Medical Question Answering. Research Prototype. Built with Next.js + Groq, Gemini and Cerebras APIs.
             </p>
           </section>
         </div>
