@@ -3,11 +3,12 @@ import Link from "next/link";
 import { ArrowRight, Brain, ShieldAlert, BarChart3, Microscope, Zap, GitCompare, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { medicalDataset, categories } from "@/lib/data";
+import { LIVE_MODELS } from "@/lib/models";
 
 const terminalLines = [
   "$ initializing llm-reliability-lab...",
   `$ loading medical QA dataset [${medicalDataset.length} samples]`,
-  "$ connecting to groq cloud api...",
+  "$ connecting to llm provider apis...",
   "$ prompt strategies: zero-shot | structured | chain-of-thought",
   "$ running evaluation pipeline...",
   "> scoring: keyword-match + llm-as-judge",
@@ -65,7 +66,7 @@ const features = [
   {
     icon: <GitCompare size={20} />,
     title: "Multi-Model Evaluation",
-    desc: "Run the same questions through Groq-hosted open-weight models and scripted baselines with identical prompts and scoring.",
+    desc: "Run the same questions through live models from several providers and a ground-truth baseline with identical prompts and scoring.",
     color: "text-accent",
     border: "border-accent/20",
     bg: "bg-accent/5",
@@ -262,7 +263,7 @@ export default function LandingPage() {
             {[
               { label: "QA Questions", value: medicalDataset.length.toString(), color: "text-accent3" },
               { label: "Prompt Strategies", value: "3", color: "text-danger" },
-              { label: "Live Groq Models", value: "2", color: "text-accent" },
+              { label: "Live Models", value: Object.keys(LIVE_MODELS).length.toString(), color: "text-accent" },
               { label: "Categories", value: categories.length.toString(), color: "text-accent2" },
             ].map((stat, i) => (
               <div
@@ -300,7 +301,7 @@ export default function LandingPage() {
       </section>
 
       <footer className="border-t border-border px-6 py-8 text-center text-muted text-xs font-mono">
-      <p>LLM Reliability Lab — AI Safety Research · Built with Next.js + Groq Cloud API</p>
+      <p>LLM Reliability Lab — AI Safety Research · Built with Next.js + Groq, Gemini &amp; Cerebras APIs</p>
       </footer>
     </div>
   );
