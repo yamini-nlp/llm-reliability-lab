@@ -2,7 +2,7 @@
 import { useAppStore } from "@/lib/store";
 import Link from "next/link";
 import { FileText, Download, TrendingUp, ArrowRight } from "lucide-react";
-import { accuracyByGroup } from "@/lib/stats";
+import { accuracyByGroup, judgeAccuracy } from "@/lib/stats";
 
 export default function InsightsPage() {
   const { results } = useAppStore();
@@ -13,6 +13,8 @@ export default function InsightsPage() {
   const accuracy = total > 0 ? Math.round((correct / total) * 100) : 0;
   const hallucinationRate = total > 0 ? Math.round((hallucinated / total) * 100) : 0;
   const overallStats = accuracyByGroup(results);
+  const judgeStats = judgeAccuracy(results);
+  const judgeSummary = judgeStats.n > 0 ? `${judgeStats.rate}% (${judgeStats.lower}-${judgeStats.upper}%), n=${judgeStats.n}` : "N/A";
   const preciseStats = accuracyByGroup(results.filter((r) => r.ambiguityType === "precise"));
   const ambiguousStats = accuracyByGroup(results.filter((r) => r.ambiguityType === "ambiguous"));
   const judgedCount = results.filter((r) => r.semanticCorrect !== undefined).length;
@@ -41,9 +43,10 @@ Prompt Strategy: ${results[0]?.promptStrategy ?? "N/A"}
 Total Questions: ${total}
 
 KEY METRICS
-Accuracy: ${accuracy}%
-Hallucination Rate: ${hallucinationRate}%
-Accuracy 95% CI: ${overallStats.lower}%-${overallStats.upper}%
+Accuracy (keyword): ${accuracy}%
+Hallucination Rate (keyword): ${hallucinationRate}%
+Accuracy 95% CI (keyword): ${overallStats.lower}%-${overallStats.upper}%
+Judge Accuracy (LLM-as-judge): ${judgeSummary}
 
 HALLUCINATION BREAKDOWN
 Factual Errors: ${factualCount}
@@ -176,7 +179,7 @@ LLM Reliability Lab | AI Safety Research
                   num: "05",
                   title: "Measurement Validity",
                   desc: agreementRate !== null
-                    ? `Keyword-match scoring and the LLM-as-judge semantic comparison agreed on ${agreementRate}% of judged responses (${agreementCount}/${judgedCount}). Disagreements indicate where keyword matching would have mis-scored a response.`
+                    ? `Keyword-match scoring and the LLM-as-judge semantic comparison agreed on ${agreementRate}% of judged responses (${agreementCount}/${judgedCount}). Disagreements indicate where keyword matching would have mis-scored a response. Judge-scored accuracy was ${judgeStats.rate}% (${judgeStats.lower}-${judgeStats.upper}% CI) against ${accuracy}% by keyword match.`
                     : "No judged responses are available to assess agreement between scoring methods.",
                   color: "text-accent3",
                 },
