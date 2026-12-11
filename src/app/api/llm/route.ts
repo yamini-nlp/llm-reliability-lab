@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 interface ProviderConfig {
-  baseUrl: string;
+  baseUrl: () => string;
   baseUrlEnv: string;
   keyEnv: string;
   tokenParam: "max_tokens" | "max_completion_tokens";
@@ -14,24 +14,24 @@ interface ProviderConfig {
 
 const PROVIDERS: Record<ProviderId, ProviderConfig> = {
   groq: {
-    baseUrl: "https://api.groq.com/openai/v1",
+    baseUrl: () => "https://api.groq.com/openai/v1",
     baseUrlEnv: "GROQ_BASE_URL",
     keyEnv: "GROQ_API_KEY",
     tokenParam: "max_tokens",
     extra: { reasoning_effort: "low", include_reasoning: false },
   },
   gemini: {
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    baseUrl: () => "https://generativelanguage.googleapis.com/v1beta/openai",
     baseUrlEnv: "GEMINI_BASE_URL",
     keyEnv: "GEMINI_API_KEY",
     tokenParam: "max_tokens",
     extra: {},
   },
-  cerebras: {
-    baseUrl: "https://api.cerebras.ai/v1",
-    baseUrlEnv: "CEREBRAS_BASE_URL",
-    keyEnv: "CEREBRAS_API_KEY",
-    tokenParam: "max_completion_tokens",
+  cloudflare: {
+    baseUrl: () => `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID ?? ""}/ai/v1`,
+    baseUrlEnv: "CLOUDFLARE_BASE_URL",
+    keyEnv: "CLOUDFLARE_API_TOKEN",
+    tokenParam: "max_tokens",
     extra: {},
   },
 };
@@ -111,7 +111,11 @@ export async function POST(request: Request) {
     return Response.json({ error: `${provider.keyEnv} is not configured on the server.` }, { status: 500 });
   }
 
-  const baseUrl = (process.env[provider.baseUrlEnv] || provider.baseUrl).replace(/\/+$/, "");
+  if (providerId === "cloudflare" && !process.env[provider.baseUrlEnv] && !process.env.CLOUDFLARE_ACCOUNT_ID) {
+    return Response.json({ error: "CLOUDFLARE_ACCOUNT_ID is not configured on the server." }, { status: 500 });
+  }
+
+  const baseUrl = (process.env[provider.baseUrlEnv] || provider.baseUrl()).replace(/\/+$/, "");
 
   let upstream: Response;
   try {
