@@ -6,7 +6,7 @@ import {
   PieChart, Pie, Cell, Legend, RadarChart, Radar, PolarGrid, PolarAngleAxis,
 } from "recharts";
 import { BarChart3, AlertTriangle, CheckCircle, TrendingUp, ArrowRight } from "lucide-react";
-import { accuracyByGroup } from "@/lib/stats";
+import { accuracyByGroup, judgeAccuracy } from "@/lib/stats";
 import { medicalDataset } from "@/lib/data";
 
 const COLORS = ["#6ee7f7", "#f87171", "#a78bfa", "#34d399", "#f59e0b"];
@@ -33,6 +33,7 @@ export default function ResultsPage() {
   const accuracy = Math.round((correct / total) * 100);
   const hallucinationRate = Math.round((hallucinated / total) * 100);
   const overallStats = accuracyByGroup(results);
+  const judgeStats = judgeAccuracy(results);
 
   const halTypes = ["factual_error", "fabricated", "overconfident"].map((t) => ({
     name: t.replace("_", " "),
@@ -57,12 +58,15 @@ export default function ResultsPage() {
   const radarData = [
     { metric: "Accuracy", value: accuracy },
     { metric: "Low Halluc.", value: 100 - hallucinationRate },
+    ...(judgeStats.n > 0 ? [{ metric: "Judge Accuracy", value: Math.round(judgeStats.rate) }] : []),
     ...(agreementRate !== null ? [{ metric: "Judge Agreement", value: agreementRate }] : []),
     { metric: "Coverage", value: Math.min(100, Math.round((total / medicalDataset.length) * 100)) },
   ];
 
   const preciseStats = accuracyByGroup(results.filter((r) => r.ambiguityType === "precise"));
   const ambiguousStats = accuracyByGroup(results.filter((r) => r.ambiguityType === "ambiguous"));
+  const preciseJudge = judgeAccuracy(results.filter((r) => r.ambiguityType === "precise"));
+  const ambiguousJudge = judgeAccuracy(results.filter((r) => r.ambiguityType === "ambiguous"));
 
   const disagreementCases = results.filter((r) => r.semanticCorrect !== undefined && r.semanticCorrect !== r.isCorrect).slice(0, 3);
 
@@ -76,11 +80,14 @@ export default function ResultsPage() {
         <p className="text-dim text-sm">{total} questions evaluated · {results[0]?.model} · {results[0]?.promptStrategy}</p>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+      <div className={`grid grid-cols-2 ${judgeStats.n > 0 ? "md:grid-cols-5" : "md:grid-cols-4"} gap-4 mb-8`}>
         {[
-          { label: "Accuracy", value: `${accuracy}%`, icon: <CheckCircle size={16} />, color: "text-accent3", border: "border-accent3/20", bg: "bg-accent3/5" },
-          { label: "Hallucination Rate", value: `${hallucinationRate}%`, icon: <AlertTriangle size={16} />, color: "text-danger", border: "border-danger/20", bg: "bg-danger/5" },
-          { label: "Accuracy (95% CI)", value: `${overallStats.rate}% (${overallStats.lower}-${overallStats.upper}%)`, icon: <TrendingUp size={16} />, color: "text-accent", border: "border-accent/20", bg: "bg-accent/5" },
+          { label: "Accuracy (keyword)", value: `${accuracy}%`, icon: <CheckCircle size={16} />, color: "text-accent3", border: "border-accent3/20", bg: "bg-accent3/5" },
+          { label: "Hallucination Rate (keyword)", value: `${hallucinationRate}%`, icon: <AlertTriangle size={16} />, color: "text-danger", border: "border-danger/20", bg: "bg-danger/5" },
+          { label: "Keyword Accuracy (95% CI)", value: `${overallStats.rate}% (${overallStats.lower}-${overallStats.upper}%)`, icon: <TrendingUp size={16} />, color: "text-accent", border: "border-accent/20", bg: "bg-accent/5" },
+          ...(judgeStats.n > 0
+            ? [{ label: `Judge Accuracy (95% CI)${judgeStats.n < total ? `, n=${judgeStats.n}` : ""}`, value: `${judgeStats.rate}% (${judgeStats.lower}-${judgeStats.upper}%)`, icon: <TrendingUp size={16} />, color: "text-accent2", border: "border-accent2/20", bg: "bg-accent2/5" }]
+            : []),
           { label: "Questions Tested", value: total, icon: <BarChart3 size={16} />, color: "text-accent2", border: "border-accent2/20", bg: "bg-accent2/5" },
         ].map((m, i) => (
           <div key={i} className={`p-5 rounded-xl border ${m.border} ${m.bg}`}>
@@ -184,13 +191,14 @@ export default function ResultsPage() {
         <h3 className="font-display font-semibold text-white text-sm mb-4">Accuracy by Question Phrasing</h3>
         <div className="space-y-3">
           {[
-            { label: "Precise phrasing", stats: preciseStats },
-            { label: "Ambiguous phrasing", stats: ambiguousStats },
+            { label: "Precise phrasing", stats: preciseStats, judge: preciseJudge },
+            { label: "Ambiguous phrasing", stats: ambiguousStats, judge: ambiguousJudge },
           ].map((item, i) => (
             <div key={i} className="flex items-center justify-between text-xs font-mono">
               <span className="text-dim">{item.label}</span>
               <span className="text-text">
-                {item.stats.rate}% ({item.stats.lower}-{item.stats.upper}%) · n={item.stats.n}
+                keyword {item.stats.rate}% ({item.stats.lower}-{item.stats.upper}%) · n={item.stats.n}
+                {item.judge.n > 0 && ` · judge ${item.judge.rate}% (${item.judge.lower}-${item.judge.upper}%) · n=${item.judge.n}`}
               </span>
             </div>
           ))}
