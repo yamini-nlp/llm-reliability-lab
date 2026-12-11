@@ -22,11 +22,11 @@ All screenshots are from one live run of the app. Each run covers one model and 
 
 | | |
 |---|---|
-| <img src="docs/screenshots/01-dataset.png" alt="Dataset explorer"><br><sub>Dataset explorer with search, filters and an expanded answer</sub> | <img src="docs/screenshots/02-configure.png" alt="Configure page"><br><sub>Model, prompt strategy and sample size selection</sub> |
-| <img src="docs/screenshots/03-experiment.png" alt="Experiment runner"><br><sub>Experiment runner part-way through a run</sub> | <img src="docs/screenshots/04-results.png" alt="Results dashboard"><br><sub>Results dashboard for a completed run</sub> |
-| <img src="docs/screenshots/05-hallucination.png" alt="Hallucination analysis"><br><sub>Incorrect answers grouped by type, with the rule that flagged each</sub> | <img src="docs/screenshots/06-insights.png" alt="Insights page"><br><sub>Insights page with the Export Report button</sub> |
+| <img src="docs/01-dataset.png" alt="Dataset explorer"><br><sub>Dataset explorer with search, filters and an expanded answer</sub> | <img src="docs/02-configure.png" alt="Configure page"><br><sub>Model, prompt strategy and sample size selection</sub> |
+| <img src="docs/03-experiment.png" alt="Experiment runner"><br><sub>Experiment runner part-way through a run</sub> | <img src="docs/04-results.png" alt="Results dashboard"><br><sub>Results dashboard for a completed run</sub> |
+| <img src="docs/05-hallucination.png" alt="Hallucination analysis"><br><sub>Incorrect answers grouped by type, with the rule that flagged each</sub> | <img src="docs/06-insights.png" alt="Insights page"><br><sub>Insights page with the Export Report button</sub> |
 
-<p align="center"><img src="docs/screenshots/07-report-pdf.png" alt="First page of the exported PDF report" width="55%"><br><sub>First page of the exported PDF report</sub></p>
+<p align="center"><img src="docs/07-report-pdf.png" alt="First page of the exported PDF report" width="55%"><br><sub>First page of the exported PDF report</sub></p>
 
 ## 💡 Motivation
 
