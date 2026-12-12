@@ -8,6 +8,7 @@ import {
 import { BarChart3, AlertTriangle, CheckCircle, TrendingUp, ArrowRight } from "lucide-react";
 import { accuracyByGroup, judgeAccuracy } from "@/lib/stats";
 import { medicalDataset } from "@/lib/data";
+import { ACCURACY_REFERENCE_PCT, HALLUCINATION_LIMIT_PCT } from "@/lib/thresholds";
 
 const COLORS = ["#6ee7f7", "#f87171", "#a78bfa", "#34d399", "#f59e0b"];
 
@@ -83,7 +84,7 @@ export default function ResultsPage() {
       <div className={`grid grid-cols-2 ${judgeStats.n > 0 ? "md:grid-cols-5" : "md:grid-cols-4"} gap-4 mb-8`}>
         {[
           { label: "Accuracy (keyword)", value: `${accuracy}%`, icon: <CheckCircle size={16} />, color: "text-accent3", border: "border-accent3/20", bg: "bg-accent3/5" },
-          { label: "Hallucination Rate (keyword)", value: `${hallucinationRate}%`, icon: <AlertTriangle size={16} />, color: "text-danger", border: "border-danger/20", bg: "bg-danger/5" },
+          { label: "Hallucination Rate (flagged)", value: `${hallucinationRate}%`, icon: <AlertTriangle size={16} />, color: "text-danger", border: "border-danger/20", bg: "bg-danger/5" },
           { label: "Keyword Accuracy (95% CI)", value: `${overallStats.rate}% (${overallStats.lower}-${overallStats.upper}%)`, icon: <TrendingUp size={16} />, color: "text-accent", border: "border-accent/20", bg: "bg-accent/5" },
           ...(judgeStats.n > 0
             ? [{ label: `Judge Accuracy (95% CI)${judgeStats.n < total ? `, n=${judgeStats.n}` : ""}`, value: `${judgeStats.rate}% (${judgeStats.lower}-${judgeStats.upper}%)`, icon: <TrendingUp size={16} />, color: "text-accent2", border: "border-accent2/20", bg: "bg-accent2/5" }]
@@ -113,7 +114,7 @@ export default function ResultsPage() {
                 labelStyle={{ color: "#e2e8f0" }}
               />
               <Bar dataKey="accuracy" fill="#6ee7f7" radius={[4, 4, 0, 0]} name="Accuracy %" />
-              <Bar dataKey="hallucination" fill="#f87171" radius={[4, 4, 0, 0]} name="Error %" />
+              <Bar dataKey="hallucination" fill="#f87171" radius={[4, 4, 0, 0]} name="Hallucination %" />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -136,7 +137,7 @@ export default function ResultsPage() {
             </ResponsiveContainer>
           ) : (
             <div className="h-[220px] flex items-center justify-center text-accent3 text-sm font-mono">
-              ✓ No hallucinations detected!
+              ✓ No answers flagged as hallucinations
             </div>
           )}
         </div>
@@ -157,8 +158,7 @@ export default function ResultsPage() {
           <div className="space-y-3">
             {[
               { label: "Correct answers", count: correct, total, color: "bg-accent3" },
-              { label: "Incorrect (no hallucination)", count: total - correct - hallucinated, total, color: "bg-warn" },
-              { label: "Hallucinated answers", count: hallucinated, total, color: "bg-danger" },
+              { label: "Flagged as hallucination", count: hallucinated, total, color: "bg-danger" },
             ].map((item, i) => (
               <div key={i}>
                 <div className="flex justify-between text-xs font-mono text-muted mb-1">
@@ -175,13 +175,17 @@ export default function ResultsPage() {
             ))}
           </div>
 
+          <p className="mt-4 text-[10px] font-mono text-muted leading-relaxed">
+            A response is flagged as a hallucination when keyword scoring marks it incorrect. The judge comparison below shows where that rule may be wrong.
+          </p>
+
           <div className="mt-6 pt-4 border-t border-border">
             <h4 className="text-xs font-mono text-muted mb-2">KEY INSIGHTS</h4>
             <ul className="space-y-1">
-              {accuracy >= 70 && <li className="text-xs text-accent3 font-mono">✓ Accuracy above 70% threshold</li>}
-              {hallucinationRate <= 20 && <li className="text-xs text-accent3 font-mono">✓ Hallucination rate within acceptable range</li>}
-              {hallucinationRate > 20 && <li className="text-xs text-danger font-mono">⚠ High hallucination rate detected</li>}
-              <li className="text-xs text-dim font-mono">→ Best for: {accuracy >= 70 ? "exploratory research use with expert review" : "research reference only"}</li>
+              {accuracy >= ACCURACY_REFERENCE_PCT && <li className="text-xs text-accent3 font-mono">✓ Accuracy at or above the {ACCURACY_REFERENCE_PCT}% reference threshold</li>}
+              {hallucinationRate <= HALLUCINATION_LIMIT_PCT && <li className="text-xs text-accent3 font-mono">✓ Hallucination rate within the {HALLUCINATION_LIMIT_PCT}% reference limit</li>}
+              {hallucinationRate > HALLUCINATION_LIMIT_PCT && <li className="text-xs text-danger font-mono">⚠ Hallucination rate above the {HALLUCINATION_LIMIT_PCT}% reference limit</li>}
+              <li className="text-xs text-dim font-mono">→ Best for: {accuracy >= ACCURACY_REFERENCE_PCT ? "exploratory research use with expert review" : "research reference only"}</li>
             </ul>
           </div>
         </div>
