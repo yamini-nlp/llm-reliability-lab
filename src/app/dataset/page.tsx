@@ -1,4 +1,4 @@
-"use client";
+\"use client";
 import { useState } from "react";
 import { medicalDataset, categories, MedicalQuestion } from "@/lib/data";
 import { useAppStore } from "@/lib/store";
@@ -50,8 +50,8 @@ export default function DatasetPage() {
           Medical QA Dataset
         </h1>
         <p className="text-dim text-sm max-w-xl">
-          Browse {medicalDataset.length} curated medical questions with ground truth
-          answers. Select samples to include in your experiment.
+          Browse {medicalDataset.length} medical questions with reference answers. The
+          answers have not had formal clinical review. Select samples to include in your experiment.
         </p>
       </div>
 
