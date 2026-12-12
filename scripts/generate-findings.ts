@@ -5,6 +5,7 @@ import { judgeResponse } from "../src/lib/judge";
 import { callProvider, ProviderError } from "../src/lib/providers";
 import { buildPrompt, MODEL_MAX_TOKENS, MODEL_SYSTEM_PROMPT } from "../src/lib/prompts";
 import { scoreResponse } from "../src/lib/scoring";
+import { claimMetrics, resolveHallucination, verifyClaims, type ClaimCheck } from "../src/lib/claims";
 import { accuracyByGroup } from "../src/lib/stats";
 import type { LlmMessage } from "../src/lib/llm";
 
@@ -54,7 +55,8 @@ interface RunResult {
   modelResponse: string;
   isCorrect: boolean;
   isHallucination: boolean;
-  hallucinationType: ReturnType<typeof scoreResponse>["hallucinationType"];
+  hallucinationType: ReturnType<typeof resolveHallucination>["hallucinationType"];
+  claimCheck: ClaimCheck | undefined;
   ambiguityType: MedicalQuestion["ambiguityType"];
   semanticCorrect: boolean | undefined;
   judgeRationale: string;
@@ -102,11 +104,20 @@ async function main() {
           continue;
         }
 
-        const { isCorrect, isHallucination, hallucinationType } = scoreResponse(modelResponse, q.answer);
+        const keyword = scoreResponse(modelResponse, q.answer);
+        const { isCorrect } = keyword;
         await sleep(DELAY_MS);
 
         const judged = await judgeResponse(q.question, q.answer, modelResponse, judgeModel, callWithRetry);
         await sleep(DELAY_MS);
+
+        const claimOutcome = await verifyClaims(q.question, q.answer, q.explanation, modelResponse, judgeModel, callWithRetry);
+        if (!claimOutcome.check) {
+          console.error(`\nQuestion ${q.id} claim check failed: ${claimOutcome.error ?? "unknown error"}`);
+        }
+        await sleep(DELAY_MS);
+
+        const { isHallucination, hallucinationType } = resolveHallucination(modelResponse, keyword, claimOutcome.check);
 
         allResults.push({
           model: modelKey,
@@ -119,6 +130,7 @@ async function main() {
           isCorrect,
           isHallucination,
           hallucinationType,
+          claimCheck: claimOutcome.check,
           ambiguityType: q.ambiguityType,
           semanticCorrect: judged.semanticCorrect,
           judgeRationale: judged.judgeRationale,
@@ -133,7 +145,7 @@ async function main() {
   fs.writeFileSync("findings-raw.json", JSON.stringify(allResults, null, 2));
   console.log("\nWrote findings-raw.json");
 
-  let md = `# Sample Findings\n\nGenerated ${new Date().toISOString().slice(0, 10)} through the same provider code, prompts, keyword scorer and judge as the app. Each model is judged by a different model, as configured in src/lib/models.ts. n=${SAMPLE_SIZE} questions per condition requested, single pass; questions whose API call failed are excluded.\n\n`;
+  let md = `# Sample Findings\n\nGenerated ${new Date().toISOString().slice(0, 10)} through the same provider code, prompts, keyword scorer and judge as the app, including claim-level hallucination verification. Each model is judged by a different model, as configured in src/lib/models.ts. n=${SAMPLE_SIZE} questions per condition requested, single pass; questions whose API call failed are excluded.\n\n`;
 
   for (const modelKey of MODELS) {
     for (const strategy of STRATEGIES) {
@@ -148,6 +160,8 @@ async function main() {
       const agreementCount = judged.filter((r) => r.semanticCorrect === r.isCorrect).length;
       const agreementRate = judged.length > 0 ? Math.round((agreementCount / judged.length) * 100) : null;
 
+      const claims = claimMetrics(subset);
+
       const hallTypes = subset.reduce<Record<string, number>>((acc, r) => {
         if (r.hallucinationType) acc[r.hallucinationType] = (acc[r.hallucinationType] || 0) + 1;
         return acc;
@@ -158,6 +172,9 @@ async function main() {
       md += `- Accuracy: ${overall.rate}% (${overall.lower}-${overall.upper}% CI, n=${overall.n})\n`;
       md += `- Precise phrasing: ${precise.rate}% (n=${precise.n}) · Ambiguous phrasing: ${ambiguous.rate}% (n=${ambiguous.n})\n`;
       md += `- Judge agreement rate: ${agreementRate !== null ? `${agreementRate}%` : "N/A"} (${agreementCount}/${judged.length})\n`;
+      md += claims
+        ? `- Claim-level: ${claims.totalClaims} claims from ${claims.checkedResponses} responses, supported ${claims.supported}, contradicted ${claims.contradicted}, unsupported ${claims.unsupported}; hallucination rate ${claims.hallucinationRate === null ? "N/A" : `${claims.hallucinationRate}%`}, faithfulness ${claims.faithfulness === null ? "N/A" : `${claims.faithfulness}%`}; ${claims.responsesFlagged} responses flagged\n`
+        : `- Claim-level: not available\n`;
       md += `- Hallucination types: ${Object.entries(hallTypes).map(([k, v]) => `${k}=${v}`).join(", ") || "none"}\n\n`;
     }
   }
