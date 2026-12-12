@@ -1,0 +1,2 @@
+export const ACCURACY_REFERENCE_PCT = 70;
+export const HALLUCINATION_LIMIT_PCT = 15;
