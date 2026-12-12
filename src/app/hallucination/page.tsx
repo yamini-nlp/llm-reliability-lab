@@ -55,7 +55,10 @@ export default function HallucinationPage() {
         </div>
         <h1 className="font-display text-3xl font-bold text-white mb-2">Hallucination Analysis</h1>
         <p className="text-dim text-sm">
-          Deep dive into model failures. {hallucinations.length} hallucinations detected out of {results.length} responses.
+          Deep dive into model failures. {hallucinations.length} of {results.length} responses were flagged as hallucinations.
+        </p>
+        <p className="text-muted text-xs font-mono mt-2 max-w-2xl leading-relaxed">
+          A response is flagged when keyword scoring marks it incorrect. This is a proxy: it can also flag a correct answer that is worded differently, so check the judge disagreements on the Results page.
         </p>
       </div>
 
@@ -75,8 +78,8 @@ export default function HallucinationPage() {
       {hallucinations.length === 0 && (
         <div className="p-8 rounded-xl border border-accent3/20 bg-accent3/5 text-center">
           <CheckCircle size={32} className="text-accent3 mx-auto mb-3" />
-          <h3 className="font-display font-semibold text-white mb-2">No Hallucinations Detected</h3>
-          <p className="text-dim text-sm">All model responses matched ground truth. Excellent reliability!</p>
+          <h3 className="font-display font-semibold text-white mb-2">No Hallucinations Flagged</h3>
+          <p className="text-dim text-sm">Every response matched the reference answer keywords in this run.</p>
         </div>
       )}
 
