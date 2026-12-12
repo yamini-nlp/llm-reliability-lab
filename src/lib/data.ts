@@ -1,3 +1,5 @@
+import type { ClaimCheck } from "./claims";
+
 export interface MedicalQuestion {
   id: number;
   question: string;
@@ -431,6 +433,7 @@ export interface ExperimentResult {
   semanticCorrect?: boolean;
   judgeConfidence?: number;
   judgeRationale?: string;
+  claimCheck?: ClaimCheck;
 }
 
 export interface ExperimentConfig {
