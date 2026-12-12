@@ -81,12 +81,12 @@ API keys stay on the server. The browser only talks to `/api/llm`, which picks t
 
 ## 🔧 Engineering notes
 
-- **Keyword scorer** (`src/app/experiment/page.tsx`): ground-truth words longer than 3 characters become keywords, and an answer counts as correct if at least 40% of them appear in it. Incorrect answers are labelled overconfident (over 200 characters with "therefore", "thus" or "clearly"), fabricated (over 150 characters with no keyword match), or factual error (everything else).
+- **Keyword scorer** (`src/lib/scoring.ts`, shared by the app and the batch script): ground-truth words longer than 3 characters become keywords, and an answer counts as correct if at least 40% of them appear in it. Incorrect answers are labelled overconfident (over 200 characters with "therefore", "thus" or "clearly"), fabricated (over 150 characters with no keyword match), or factual error (everything else).
 - **Judge** (`src/lib/judge.ts`): the model is asked for JSON with `correct`, `confidence` and a short `rationale`. If the call fails or the output cannot be parsed, the response is scored by keywords only and a warning is shown.
 - **Statistics** (`src/lib/stats.ts`): 95% Wilson score intervals for accuracy, overall and by phrasing type.
-- **Server route** (`src/app/api/llm/route.ts`): accepts only the models in `src/lib/models.ts`, at most 6 messages of up to 10,000 characters each, caps `max_tokens` at 4,000, and times out upstream calls after 55 seconds. The client retries HTTP 429 twice, after 3 s and 8 s.
+- **Server route** (`src/app/api/llm/route.ts`): accepts only the models in `src/lib/models.ts`, at most 6 messages of up to 10,000 characters each, and caps `max_tokens` at 4,000. Provider calls live in `src/lib/providers.ts` and time out after 55 seconds. Before any provider call, `src/lib/guard.ts` rejects cross-origin requests, applies a per-IP rate limit, and checks an optional access code. The client retries HTTP 429 twice, after 3 s and 8 s or the server's `Retry-After`, whichever is longer.
 - **Shared summary logic** (`src/lib/insights.ts`): the Insights page and the PDF export read the same computed values, so the two cannot drift apart.
-- **Dataset** (`src/lib/data.ts`): 14 easy, 18 medium and 8 hard questions across 14 categories. 26 are textbook facts, 9 are clinical-guideline items and 5 are constructed with a deliberately wrong premise to see whether a model corrects it. 25 are tagged precise and 15 ambiguous.
+- **Dataset** (`src/lib/data.ts`): 14 easy, 18 medium and 8 hard questions across 14 categories. 26 are textbook facts, 9 are clinical-guideline items and 5 are constructed with a deliberately wrong premise to see whether a model corrects it. 26 are tagged precise and 14 ambiguous.
 - There are no automated tests in the repository.
 
 <a id="evaluation"></a>
@@ -113,25 +113,27 @@ Two small exported runs from 12 December 2026 (`llama-3.3-70b` with chain-of-tho
 ```
 llm-reliability-lab/
 ├── docs/screenshots/        # README images
-├── public/                  # Default Next.js SVGs
 ├── scripts/
-│   └── generate-findings.ts # Separate batch run against Groq
+│   └── generate-findings.ts # Batch run using the app's providers, prompts, scorer and judge
 ├── src/
 │   ├── app/
 │   │   ├── api/llm/route.ts # Provider proxy used by the app
-│   │   ├── api/groq/route.ts# Older Groq-only route, not called by any page
 │   │   ├── configure/ dataset/ experiment/
 │   │   ├── results/ hallucination/ insights/ ethics/
 │   │   └── page.tsx         # Home
 │   ├── components/Navbar.tsx
 │   └── lib/
 │       ├── data.ts          # Dataset and types
+│       ├── guard.ts         # Origin check, rate limit, optional access code
 │       ├── insights.ts      # Summary text and figures
 │       ├── judge.ts         # Judge prompt and parsing
 │       ├── llm.ts           # Client call with 429 retry
 │       ├── models.ts        # Model, provider and judge table
+│       ├── prompts.ts       # Prompt templates and system prompt
+│       ├── providers.ts     # Server-side provider calls
 │       ├── report-pdf.ts    # PDF layout
-│       ├── stats.ts         # Wilson interval and helpers
+│       ├── scoring.ts       # Keyword scorer
+│       ├── stats.ts         # Wilson intervals and accuracy helpers
 │       └── store.ts         # Zustand store
 ├── LICENSE
 └── package.json
@@ -163,19 +165,26 @@ CLOUDFLARE_API_TOKEN=
 | `llama-3.3-70b` | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `GROQ_API_KEY` (judge) |
 | `oracle` | None |
 
+Optional server settings for `/api/llm`:
+
+| Variable | Effect |
+|---|---|
+| `LLM_ACCESS_CODE` | When set, requests must send this code. The browser asks for it once per session. |
+| `LLM_RATE_LIMIT_PER_MIN` | Requests allowed per IP per minute. Default 60. |
+
 ```bash
 npm run dev        # http://localhost:3000
 npm run build      # production build
 npm run typecheck  # tsc --noEmit
 ```
 
-`npm run findings` runs `scripts/generate-findings.ts`, a separate batch script that calls Groq directly and writes `findings-raw.json` and `findings-summary.md` (both git-ignored). It has its own model and judge settings and is not tied to the app's configuration.
+`npm run findings` runs `scripts/generate-findings.ts`, a batch script that reuses the app's provider code, prompts, keyword scorer and judge, and writes `findings-raw.json` and `findings-summary.md` (both git-ignored). It runs every model in `src/lib/models.ts` with that model's configured judge. Use `--models=gpt-oss-20b,llama-3.3-70b` to choose models and `--limit=10` to use fewer questions, for example `npm run findings -- --models=gpt-oss-20b --limit=10`. It needs the API keys of every provider involved, including the judges'.
 
 ## 🔌 API overview
 
 `POST /api/llm` with `{ "model": string, "messages": [{ "role", "content" }], "max_tokens"?: number }`. Returns `{ "content": string }`, or `{ "error": string }` with a 4xx or 5xx status. `model` must be an upstream model name listed in `src/lib/models.ts`, for example `openai/gpt-oss-120b`.
 
-`POST /api/groq` is an older Groq-only version of the same idea. Nothing in the app calls it.
+Requests must come from the same origin as the deployment. Each IP is limited to 60 requests a minute by default, and a 429 response carries `Retry-After`. If `LLM_ACCESS_CODE` is set, send it in an `x-access-code` header or the route returns 401.
 
 <a id="limitations"></a>
 ## ⚠️ Limitations
@@ -185,8 +194,8 @@ npm run typecheck  # tsc --noEmit
 - **One judge model per run.** The judge can also be wrong, and there is no second judge to compare with.
 - **Small dataset.** 40 questions. The repository records no sources or clinical review for the ground-truth answers, and some phrasing-type tags are subjective.
 - **One model and one strategy per run, in memory only.** Results are lost on reload, and the app has no cross-run comparison.
-- **No repeated runs.** `consistencyScore()` in `src/lib/stats.ts` exists but nothing calls it.
-- **Open endpoints.** The API routes have no authentication or rate limiting, so anyone who can reach a deployment can spend its provider quota.
+- **No repeated runs.** Each question is asked once per run, so run-to-run consistency is not measured.
+- **Limited protection on the API route.** The rate limit is held in memory, so on serverless hosting it applies per instance and resets on cold starts. The origin check stops other websites, not scripts that set headers by hand. Without `LLM_ACCESS_CODE` the deployment is open to anyone who opens the site, within the rate limit. For a public deployment, set the access code and consider a shared rate-limit store.
 - **Provider free tiers.** The Gemini option is listed in the app as a free-tier service whose prompts may be used by Google. The app sends the dataset questions and any custom template text, and no patient data.
 - **Not for clinical use.** This is a study tool. It has not been validated for any medical purpose.
 
