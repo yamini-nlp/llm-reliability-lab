@@ -130,7 +130,7 @@ export function computeInsights(results: ExperimentResult[]): Insights {
         } These results suggest LLMs can serve as effective first-line informational tools under appropriate human oversight, but must not replace clinical judgment.`
       : `The current evaluation highlights significant reliability limitations of ${results[0]?.model ?? "this model"} on medical QA tasks. An accuracy of ${accuracy}% and hallucination rate of ${hallucinationRate}% indicate that further development, including domain-specific fine-tuning, RAG integration, and confidence calibration, is required before deployment in any clinical context.`;
 
-  const citation = `LLM Reliability Lab. (${new Date().getFullYear()}). Evaluating Large Language Model Reliability in Medical Question Answering. Research Prototype. Built with Next.js + Groq, Gemini and Cerebras APIs.`;
+  const citation = `LLM Reliability Lab. (${new Date().getFullYear()}). Evaluating Large Language Model Reliability in Medical Question Answering. Research Prototype. Built with Next.js; models served through Groq, Gemini and Cloudflare Workers AI.`;
 
   return {
     total,
