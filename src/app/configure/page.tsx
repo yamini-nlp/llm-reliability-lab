@@ -25,7 +25,7 @@ const models = [
     id: "gemini-3.1-flash-lite",
     name: "Gemini 3.1 Flash-Lite",
     provider: "Google (AI Studio)",
-    desc: "Google's low-cost Gemini model on the AI Studio free tier. Free-tier prompts may be used by Google to improve its products.",
+    desc: "Google's low-cost Gemini model via AI Studio. On the free tier, Google may use prompts to improve its products, so check the plan of the key in use.",
     badge: "LIVE API",
     badgeColor: "text-accent3 border-accent3/20 bg-accent3/5",
   },
