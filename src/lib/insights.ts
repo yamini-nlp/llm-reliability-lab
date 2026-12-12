@@ -1,6 +1,7 @@
 import type { ExperimentResult } from "./data";
 import { accuracyByGroup, judgeAccuracy } from "./stats";
 import { ACCURACY_REFERENCE_PCT, HALLUCINATION_LIMIT_PCT } from "./thresholds";
+import { claimMetrics, hallucinationHeadline, type ClaimMetrics } from "./claims";
 
 export type Tone = "accent" | "accent2" | "accent3" | "warn" | "danger";
 
@@ -17,6 +18,8 @@ export interface Insights {
   hallucinated: number;
   accuracy: number;
   hallucinationRate: number;
+  hallucinationBasis: "claims" | "responses";
+  claims: ClaimMetrics | null;
   model: string;
   strategy: string;
   overall: { rate: number; lower: number; upper: number; n: number };
@@ -42,7 +45,10 @@ export function computeInsights(results: ExperimentResult[]): Insights {
   const correct = results.filter((r) => r.isCorrect).length;
   const hallucinated = results.filter((r) => r.isHallucination).length;
   const accuracy = total > 0 ? Math.round((correct / total) * 100) : 0;
-  const hallucinationRate = total > 0 ? Math.round((hallucinated / total) * 100) : 0;
+  const claims = claimMetrics(results);
+  const headline = hallucinationHeadline(results);
+  const hallucinationRate = total > 0 ? headline.rate : 0;
+  const hallucinationBasis = headline.basis;
   const overall = accuracyByGroup(results);
   const judge = judgeAccuracy(results);
   const precise = accuracyByGroup(results.filter((r) => r.ambiguityType === "precise"));
@@ -66,7 +72,7 @@ export function computeInsights(results: ExperimentResult[]): Insights {
   const model = results[0]?.model ?? "N/A";
   const strategy = results[0]?.promptStrategy ?? "N/A";
 
-  const abstract = `This study evaluates the reliability and hallucination behavior of large language models (LLMs) on a small medical question answering (QA) set. We assess ${results[0]?.model ?? "multiple models"} using the ${results[0]?.promptStrategy ?? "selected"} prompting strategy across ${total} clinically oriented questions. Our evaluation framework measures accuracy with confidence intervals and hallucination rate, where a response is flagged as a hallucination when keyword scoring marks it incorrect. Response correctness is assessed using both a keyword-overlap heuristic and an LLM-as-judge semantic comparison, with agreement between the two reported as a measure of scoring validity.`;
+  const abstract = `This study evaluates the reliability and hallucination behavior of large language models (LLMs) on a small medical question answering (QA) set. We assess ${results[0]?.model ?? "multiple models"} using the ${results[0]?.promptStrategy ?? "selected"} prompting strategy across ${total} clinically oriented questions. ${hallucinationBasis === "claims" ? "Our evaluation framework measures accuracy with confidence intervals and a claim-level hallucination rate: each response is split into factual claims, and the rate is the share of claims that the judge model found contradicted or unsupported." : "Our evaluation framework measures accuracy with confidence intervals and hallucination rate, where a response is flagged as a hallucination when keyword scoring marks it incorrect."} Response correctness is assessed using both a keyword-overlap heuristic and an LLM-as-judge semantic comparison, with agreement between the two reported as a measure of scoring validity.`;
 
   const findings: Finding[] = [
     {
@@ -81,7 +87,11 @@ export function computeInsights(results: ExperimentResult[]): Insights {
     {
       num: "02",
       title: `Hallucination Rate: ${hallucinationRate}%`,
-      desc: `${hallucinated} of ${total} responses were flagged as hallucinations, meaning keyword scoring marked them incorrect. ${
+      desc: `${
+        hallucinationBasis === "claims" && claims
+          ? `${claims.contradicted + claims.unsupported} of ${claims.totalClaims} extracted claims were contradicted (${claims.contradicted}) or unsupported (${claims.unsupported}), and ${claims.responsesFlagged} of ${claims.checkedResponses} claim-checked responses contained at least one such claim. Claims were verified by the judge model against the reference answer and established medical knowledge, which is automated and not human-verified.`
+          : `${hallucinated} of ${total} responses were flagged as hallucinations by the keyword rule, because claim-level verification was not available for this run.`
+      } ${
         hallucinationRate <= HALLUCINATION_LIMIT_PCT
           ? `This is within this app's ${HALLUCINATION_LIMIT_PCT}% reference limit.`
           : `This exceeds this app's ${HALLUCINATION_LIMIT_PCT}% reference limit, so human review of all outputs is mandatory.`
@@ -139,6 +149,8 @@ export function computeInsights(results: ExperimentResult[]): Insights {
     hallucinated,
     accuracy,
     hallucinationRate,
+    hallucinationBasis,
+    claims,
     model,
     strategy,
     overall,
