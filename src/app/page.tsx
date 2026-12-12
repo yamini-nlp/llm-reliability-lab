@@ -74,7 +74,7 @@ const features = [
   {
     icon: <AlertTriangle size={20} />,
     title: "Hallucination Detection",
-    desc: "Automatically flag factual errors, fabricated information, and overconfident incorrect responses.",
+    desc: "Flags incorrect answers as hallucinations and sorts them into factual errors, fabricated-looking responses and overconfident wrong answers using transparent rules.",
     color: "text-danger",
     border: "border-danger/20",
     bg: "bg-danger/5",
@@ -90,7 +90,7 @@ const features = [
   {
     icon: <CheckCircle2 size={20} />,
     title: "Accuracy Metrics",
-    desc: "Track accuracy with Wilson 95% confidence intervals and judge-versus-heuristic agreement, with an exportable text report.",
+    desc: "Track accuracy with Wilson 95% confidence intervals and judge-versus-heuristic agreement, with an exportable PDF report.",
     color: "text-accent3",
     border: "border-accent3/20",
     bg: "bg-accent3/5",
@@ -107,7 +107,7 @@ const steps = [
   {
     num: "02",
     title: "Run Evaluation",
-    desc: "The pipeline sends questions to the LLM, collects responses, and scores them against ground truth.",
+    desc: "The pipeline sends questions to the LLM, collects responses, and scores them against reference answers.",
     icon: <Zap size={16} />,
   },
   {
@@ -289,7 +289,7 @@ export default function LandingPage() {
           </h2>
           <p className="text-dim text-sm mb-6 max-w-md mx-auto">
             Configure your model and prompt strategy, then evaluate LLM performance
-            on curated medical QA benchmarks.
+            on a built-in medical QA question set.
           </p>
           <Link
             href="/configure"
