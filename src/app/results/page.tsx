@@ -9,6 +9,7 @@ import { BarChart3, AlertTriangle, CheckCircle, TrendingUp, ArrowRight } from "l
 import { accuracyByGroup, judgeAccuracy } from "@/lib/stats";
 import { medicalDataset } from "@/lib/data";
 import { ACCURACY_REFERENCE_PCT, HALLUCINATION_LIMIT_PCT } from "@/lib/thresholds";
+import { claimMetrics, hallucinationHeadline } from "@/lib/claims";
 
 const COLORS = ["#6ee7f7", "#f87171", "#a78bfa", "#34d399", "#f59e0b"];
 
@@ -32,7 +33,10 @@ export default function ResultsPage() {
   const correct = results.filter((r) => r.isCorrect).length;
   const hallucinated = results.filter((r) => r.isHallucination).length;
   const accuracy = Math.round((correct / total) * 100);
-  const hallucinationRate = Math.round((hallucinated / total) * 100);
+  const claims = claimMetrics(results);
+  const headline = hallucinationHeadline(results);
+  const hallucinationRate = headline.rate;
+  const incorrectUnflagged = results.filter((r) => !r.isCorrect && !r.isHallucination).length;
   const overallStats = accuracyByGroup(results);
   const judgeStats = judgeAccuracy(results);
 
@@ -41,16 +45,17 @@ export default function ResultsPage() {
     value: results.filter((r) => r.hallucinationType === t).length,
   })).filter((d) => d.value > 0);
 
-  const byPrompt = results.reduce((acc: Record<string, { correct: number; total: number }>, r) => {
-    if (!acc[r.promptStrategy]) acc[r.promptStrategy] = { correct: 0, total: 0 };
+  const byPrompt = results.reduce((acc: Record<string, { correct: number; flagged: number; total: number }>, r) => {
+    if (!acc[r.promptStrategy]) acc[r.promptStrategy] = { correct: 0, flagged: 0, total: 0 };
     acc[r.promptStrategy].total++;
     if (r.isCorrect) acc[r.promptStrategy].correct++;
+    if (r.isHallucination) acc[r.promptStrategy].flagged++;
     return acc;
   }, {});
   const promptData = Object.entries(byPrompt).map(([k, v]) => ({
     name: k,
     accuracy: Math.round((v.correct / v.total) * 100),
-    hallucination: Math.round(((v.total - v.correct) / v.total) * 100),
+    hallucination: Math.round((v.flagged / v.total) * 100),
   }));
 
   const judgedCount = results.filter((r) => r.semanticCorrect !== undefined).length;
@@ -84,7 +89,7 @@ export default function ResultsPage() {
       <div className={`grid grid-cols-2 ${judgeStats.n > 0 ? "md:grid-cols-5" : "md:grid-cols-4"} gap-4 mb-8`}>
         {[
           { label: "Accuracy (keyword)", value: `${accuracy}%`, icon: <CheckCircle size={16} />, color: "text-accent3", border: "border-accent3/20", bg: "bg-accent3/5" },
-          { label: "Hallucination Rate (flagged)", value: `${hallucinationRate}%`, icon: <AlertTriangle size={16} />, color: "text-danger", border: "border-danger/20", bg: "bg-danger/5" },
+          { label: headline.basis === "claims" ? "Hallucination Rate (claim-level)" : "Hallucination Rate (keyword fallback)", value: `${hallucinationRate}%`, icon: <AlertTriangle size={16} />, color: "text-danger", border: "border-danger/20", bg: "bg-danger/5" },
           { label: "Keyword Accuracy (95% CI)", value: `${overallStats.rate}% (${overallStats.lower}-${overallStats.upper}%)`, icon: <TrendingUp size={16} />, color: "text-accent", border: "border-accent/20", bg: "bg-accent/5" },
           ...(judgeStats.n > 0
             ? [{ label: `Judge Accuracy (95% CI)${judgeStats.n < total ? `, n=${judgeStats.n}` : ""}`, value: `${judgeStats.rate}% (${judgeStats.lower}-${judgeStats.upper}%)`, icon: <TrendingUp size={16} />, color: "text-accent2", border: "border-accent2/20", bg: "bg-accent2/5" }]
@@ -114,7 +119,7 @@ export default function ResultsPage() {
                 labelStyle={{ color: "#e2e8f0" }}
               />
               <Bar dataKey="accuracy" fill="#6ee7f7" radius={[4, 4, 0, 0]} name="Accuracy %" />
-              <Bar dataKey="hallucination" fill="#f87171" radius={[4, 4, 0, 0]} name="Hallucination %" />
+              <Bar dataKey="hallucination" fill="#f87171" radius={[4, 4, 0, 0]} name="Responses flagged %" />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -158,7 +163,8 @@ export default function ResultsPage() {
           <div className="space-y-3">
             {[
               { label: "Correct answers", count: correct, total, color: "bg-accent3" },
-              { label: "Flagged as hallucination", count: hallucinated, total, color: "bg-danger" },
+              { label: "Responses with a flagged claim", count: hallucinated, total, color: "bg-danger" },
+              { label: "Incorrect, no flagged claim", count: incorrectUnflagged, total, color: "bg-warn" },
             ].map((item, i) => (
               <div key={i}>
                 <div className="flex justify-between text-xs font-mono text-muted mb-1">
@@ -176,7 +182,9 @@ export default function ResultsPage() {
           </div>
 
           <p className="mt-4 text-[10px] font-mono text-muted leading-relaxed">
-            A response is flagged as a hallucination when keyword scoring marks it incorrect. The judge comparison below shows where that rule may be wrong.
+            {headline.basis === "claims"
+              ? "Hallucination rate = (contradicted + unsupported claims) ÷ total claims, verified by the judge model. A response is flagged when it has at least one such claim."
+              : "Claim verification was not available for this run, so responses are flagged by the keyword rule (scored incorrect)."}
           </p>
 
           <div className="mt-6 pt-4 border-t border-border">
@@ -190,6 +198,34 @@ export default function ResultsPage() {
           </div>
         </div>
       </div>
+
+      {claims && (
+        <div className="mb-8 p-5 rounded-xl border border-border bg-surface/50">
+          <h3 className="font-display font-semibold text-white text-sm mb-4">Claim-Level Hallucination Metrics</h3>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+            {[
+              { label: "Claims checked", value: String(claims.totalClaims), sub: `${claims.checkedResponses} of ${total} responses`, color: "text-text" },
+              { label: "Supported (faithfulness)", value: claims.faithfulness === null ? "N/A" : `${claims.faithfulness}%`, sub: `${claims.supported} claims`, color: "text-accent3" },
+              { label: "Contradicted", value: claims.contradictionRate === null ? "N/A" : `${claims.contradictionRate}%`, sub: `${claims.contradicted} claims`, color: "text-danger" },
+              { label: "Unsupported", value: claims.unsupportedRate === null ? "N/A" : `${claims.unsupportedRate}%`, sub: `${claims.unsupported} claims`, color: "text-warn" },
+              { label: "Responses flagged", value: `${claims.responsesFlagged}/${claims.checkedResponses}`, sub: "at least one flagged claim", color: "text-accent2" },
+            ].map((m, i) => (
+              <div key={i} className="p-3 rounded-lg border border-border bg-bg">
+                <div className="text-[10px] font-mono text-muted mb-1">{m.label}</div>
+                <div className={`font-display text-xl font-bold ${m.color}`}>{m.value}</div>
+                <div className="text-[10px] font-mono text-muted">{m.sub}</div>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-dim font-mono">
+            Hallucination rate = ({claims.contradicted} + {claims.unsupported}) ÷ {claims.totalClaims}
+            {claims.hallucinationRate !== null ? ` = ${claims.hallucinationRate}%` : " = N/A"}
+          </p>
+          <p className="text-[10px] font-mono text-muted mt-2 leading-relaxed">
+            Claims are extracted and labelled by the judge model against the reference answer first, then established medical knowledge. This is automated and has not been verified by a human reviewer.
+          </p>
+        </div>
+      )}
 
       <div className="mb-8 p-5 rounded-xl border border-border bg-surface/50">
         <h3 className="font-display font-semibold text-white text-sm mb-4">Accuracy by Question Phrasing</h3>
