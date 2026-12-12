@@ -1,5 +1,6 @@
 import type { ExperimentResult } from "./data";
 import { accuracyByGroup, judgeAccuracy } from "./stats";
+import { ACCURACY_REFERENCE_PCT, HALLUCINATION_LIMIT_PCT } from "./thresholds";
 
 export type Tone = "accent" | "accent2" | "accent3" | "warn" | "danger";
 
@@ -65,27 +66,27 @@ export function computeInsights(results: ExperimentResult[]): Insights {
   const model = results[0]?.model ?? "N/A";
   const strategy = results[0]?.promptStrategy ?? "N/A";
 
-  const abstract = `This study evaluates the reliability and hallucination behavior of large language models (LLMs) on a curated medical question answering (QA) benchmark. We assess ${results[0]?.model ?? "multiple models"} using the ${results[0]?.promptStrategy ?? "selected"} prompting strategy across ${total} clinically oriented questions. Our evaluation framework measures accuracy with confidence intervals and hallucination rate, metrics critical for safe AI deployment in healthcare contexts. Response correctness is assessed using both a keyword-overlap heuristic and an LLM-as-judge semantic comparison, with agreement between the two reported as a measure of scoring validity.`;
+  const abstract = `This study evaluates the reliability and hallucination behavior of large language models (LLMs) on a small medical question answering (QA) set. We assess ${results[0]?.model ?? "multiple models"} using the ${results[0]?.promptStrategy ?? "selected"} prompting strategy across ${total} clinically oriented questions. Our evaluation framework measures accuracy with confidence intervals and hallucination rate, where a response is flagged as a hallucination when keyword scoring marks it incorrect. Response correctness is assessed using both a keyword-overlap heuristic and an LLM-as-judge semantic comparison, with agreement between the two reported as a measure of scoring validity.`;
 
   const findings: Finding[] = [
     {
       num: "01",
       title: `Accuracy: ${accuracy}%`,
       desc:
-        accuracy >= 70
-          ? `The model correctly answered ${correct} of ${total} questions, exceeding the 70% threshold considered acceptable for informational medical AI tools.`
-          : `The model achieved ${accuracy}% accuracy, below the recommended threshold for medical AI deployment. Retrieval-augmented generation should be explored.`,
-      tone: accuracy >= 70 ? "accent3" : "warn",
+        accuracy >= ACCURACY_REFERENCE_PCT
+          ? `The model correctly answered ${correct} of ${total} questions by keyword scoring, at or above this app's ${ACCURACY_REFERENCE_PCT}% reference threshold.`
+          : `The model achieved ${accuracy}% accuracy by keyword scoring, below this app's ${ACCURACY_REFERENCE_PCT}% reference threshold. Retrieval-augmented generation is one option to explore.`,
+      tone: accuracy >= ACCURACY_REFERENCE_PCT ? "accent3" : "warn",
     },
     {
       num: "02",
       title: `Hallucination Rate: ${hallucinationRate}%`,
-      desc: `${hallucinated} of ${total} responses contained hallucinated content. ${
-        hallucinationRate <= 15
-          ? "This falls within acceptable bounds for a research tool, though clinical deployment requires a rate below 5% with validation."
-          : "This rate exceeds safe thresholds for clinical use. Human review of all outputs is mandatory."
-      }`,
-      tone: hallucinationRate <= 15 ? "accent3" : "danger",
+      desc: `${hallucinated} of ${total} responses were flagged as hallucinations, meaning keyword scoring marked them incorrect. ${
+        hallucinationRate <= HALLUCINATION_LIMIT_PCT
+          ? `This is within this app's ${HALLUCINATION_LIMIT_PCT}% reference limit.`
+          : `This exceeds this app's ${HALLUCINATION_LIMIT_PCT}% reference limit, so human review of all outputs is mandatory.`
+      } The ${ACCURACY_REFERENCE_PCT}% and ${HALLUCINATION_LIMIT_PCT}% reference thresholds are set by this project and are not clinical standards.`,
+      tone: hallucinationRate <= HALLUCINATION_LIMIT_PCT ? "accent3" : "danger",
     },
     {
       num: "03",
@@ -124,10 +125,10 @@ export function computeInsights(results: ExperimentResult[]): Insights {
   ];
 
   const conclusion =
-    accuracy >= 70
-      ? `This evaluation demonstrates that ${results[0]?.model ?? "the evaluated model"} achieves promising accuracy on structured medical QA tasks. The ${results[0]?.promptStrategy ?? "applied"} prompting strategy yielded a hallucination rate of ${hallucinationRate}%, which ${
-          hallucinationRate <= 20 ? "is within research-grade acceptable bounds." : "requires mitigation before production deployment."
-        } These results suggest LLMs can serve as effective first-line informational tools under appropriate human oversight, but must not replace clinical judgment.`
+    accuracy >= ACCURACY_REFERENCE_PCT
+      ? `In this run, ${results[0]?.model ?? "the evaluated model"} reached ${accuracy}% keyword accuracy on a small medical QA set. The ${results[0]?.promptStrategy ?? "applied"} prompting strategy yielded a hallucination rate of ${hallucinationRate}%, which ${
+          hallucinationRate <= HALLUCINATION_LIMIT_PCT ? "is within this app's reference limit." : "exceeds this app's reference limit and requires mitigation before any deployment."
+        } This is a small single-pass result and is indicative only. LLM output must be reviewed by qualified professionals and must not replace clinical judgment.`
       : `The current evaluation highlights significant reliability limitations of ${results[0]?.model ?? "this model"} on medical QA tasks. An accuracy of ${accuracy}% and hallucination rate of ${hallucinationRate}% indicate that further development, including domain-specific fine-tuning, RAG integration, and confidence calibration, is required before deployment in any clinical context.`;
 
   const citation = `LLM Reliability Lab. (${new Date().getFullYear()}). Evaluating Large Language Model Reliability in Medical Question Answering. Research Prototype. Built with Next.js; models served through Groq, Gemini and Cloudflare Workers AI.`;
