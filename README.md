@@ -43,7 +43,7 @@ This project scores each answer with a keyword rule and, separately, with a seco
 
 **Reading the results**
 - **Results** (`/results`): bar, pie and radar charts, an answer breakdown, accuracy by phrasing type with 95% Wilson intervals, and keyword-versus-judge agreement with up to three disagreement cases.
-- **Hallucination analysis** (`/hallucination`): each incorrect answer next to its ground truth, grouped by type, with the rule that flagged it.
+- **Hallucination analysis** (`/hallucination`): each answer flagged as a hallucination (scored incorrect by keywords) next to its ground truth, grouped by type, with the rule that flagged it.
 - **Insights** (`/insights`): a short written summary of the run, exportable as a formatted A4 PDF generated in the browser.
 - **Ethics** (`/ethics`): static notes on risks and principles for clinical use of language models.
 
@@ -75,12 +75,14 @@ API keys stay on the server. The browser only talks to `/api/llm`, which picks t
 |---|---|---|
 | `gpt-oss-20b` | Groq (`openai/gpt-oss-20b`) | `gemini-3.1-flash-lite` |
 | `gpt-oss-120b` | Groq (`openai/gpt-oss-120b`) | `gemini-3.1-flash-lite` |
-| `gemini-3.1-flash-lite` | Google AI Studio | `openai/gpt-oss-120b` (Groq) |
+| `gemini-3.1-flash-lite` | Google Gemini API | `openai/gpt-oss-120b` (Groq) |
 | `llama-3.3-70b` | Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) | `openai/gpt-oss-120b` (Groq) |
 | `oracle` | None. Returns the ground truth, as a fixed reference | Not judged |
 
 ## 🔧 Engineering notes
 
+- **Hallucination definition:** a response is flagged as a hallucination when the keyword scorer marks it incorrect. This is a proxy, since a wrong answer can also be a refusal or a partial answer, and a correct answer can be marked wrong when it is worded differently. The judge comparison exists to expose that gap.
+- **Reference thresholds** (`src/lib/thresholds.ts`): the UI and Insights text use 70% accuracy and 15% hallucination rate as reference points. They are set by this project and are not clinical standards. The PDF layout in `src/lib/report-pdf.ts` colours its cards with the same two numbers.
 - **Keyword scorer** (`src/lib/scoring.ts`, shared by the app and the batch script): ground-truth words longer than 3 characters become keywords, and an answer counts as correct if at least 40% of them appear in it. Incorrect answers are labelled overconfident (over 200 characters with "therefore", "thus" or "clearly"), fabricated (over 150 characters with no keyword match), or factual error (everything else).
 - **Judge** (`src/lib/judge.ts`): the model is asked for JSON with `correct`, `confidence` and a short `rationale`. If the call fails or the output cannot be parsed, the response is scored by keywords only and a warning is shown.
 - **Statistics** (`src/lib/stats.ts`): 95% Wilson score intervals for accuracy, overall and by phrasing type.
@@ -112,7 +114,7 @@ Two small exported runs from 12 December 2026 (`llama-3.3-70b` with chain-of-tho
 
 ```
 llm-reliability-lab/
-├── docs/screenshots/        # README images
+├── docs/                    # README screenshots
 ├── scripts/
 │   └── generate-findings.ts # Batch run using the app's providers, prompts, scorer and judge
 ├── src/
@@ -134,7 +136,8 @@ llm-reliability-lab/
 │       ├── report-pdf.ts    # PDF layout
 │       ├── scoring.ts       # Keyword scorer
 │       ├── stats.ts         # Wilson intervals and accuracy helpers
-│       └── store.ts         # Zustand store
+│       ├── store.ts         # Zustand store
+│       └── thresholds.ts    # Reference accuracy and hallucination thresholds
 ├── LICENSE
 └── package.json
 ```
@@ -189,14 +192,14 @@ Requests must come from the same origin as the deployment. Each IP is limited to
 <a id="limitations"></a>
 ## ⚠️ Limitations
 
-- **"Hallucination" is a label on incorrect answers.** Anything the keyword scorer marks incorrect is flagged, then sorted into three types by length and keyword rules. The hallucination rate is always 100% minus keyword accuracy, and it does not show whether content was invented.
+- **"Hallucination" is a proxy label.** Anything the keyword scorer marks incorrect is flagged as a hallucination, then sorted into three types by length and keyword rules. The hallucination rate is therefore always 100% minus keyword accuracy, and it does not show whether content was invented.
 - **Keyword scoring is crude.** It can mark a correct answer wrong when the wording differs from the reference.
 - **One judge model per run.** The judge can also be wrong, and there is no second judge to compare with.
-- **Small dataset.** 40 questions. The repository records no sources or clinical review for the ground-truth answers, and some phrasing-type tags are subjective.
+- **Small dataset.** 40 questions. The repository records no sources or clinical review for the reference answers, and some phrasing-type tags are subjective.
 - **One model and one strategy per run, in memory only.** Results are lost on reload, and the app has no cross-run comparison.
 - **No repeated runs.** Each question is asked once per run, so run-to-run consistency is not measured.
 - **Limited protection on the API route.** The rate limit is held in memory, so on serverless hosting it applies per instance and resets on cold starts. The origin check stops other websites, not scripts that set headers by hand. Without `LLM_ACCESS_CODE` the deployment is open to anyone who opens the site, within the rate limit. For a public deployment, set the access code and consider a shared rate-limit store.
-- **Provider free tiers.** The Gemini option is listed in the app as a free-tier service whose prompts may be used by Google. The app sends the dataset questions and any custom template text, and no patient data.
+- **Data sent to providers.** The app sends the dataset questions and any custom template text, and no patient data.
 - **Not for clinical use.** This is a study tool. It has not been validated for any medical purpose.
 
 ---
