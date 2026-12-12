@@ -146,7 +146,7 @@ export default function EthicsPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {[
             { name: "Next.js 15", role: "Frontend Framework" },
-            { name: "Groq, Gemini & Cerebras APIs", role: "LLM Backends" },
+            { name: "Groq, Gemini & Cloudflare APIs", role: "LLM Backends" },
             { name: "Recharts", role: "Data Visualization" },
             { name: "Zustand", role: "State Management" },
             { name: "Tailwind CSS", role: "UI Styling" },
