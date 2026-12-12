@@ -2,37 +2,45 @@
 import { useAppStore } from "@/lib/store";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, Brain, CheckCircle } from "lucide-react";
+import { claimMetrics } from "@/lib/claims";
 
 const typeExplanations: Record<string, { label: string; desc: string; rule: string; color: string; border: string; bg: string }> = {
   factual_error: {
     label: "Factual Error",
-    desc: "The response does not contain enough of the ground-truth answer, and neither of the stricter rules for the other two types matched.",
-    rule: "Scored incorrect (fewer than 40% of the ground-truth keywords appear in the response) and neither the overconfident rule nor the fabricated rule matched.",
+    desc: "At least one claim in the response was contradicted by the reference answer or by established medical knowledge.",
+    rule: "The judge model labelled at least one extracted claim as contradicted, and the overconfident rule did not apply.",
     color: "text-warn",
     border: "border-warn/20",
     bg: "bg-warn/5",
   },
   fabricated: {
     label: "Fabricated Information",
-    desc: "A long response that shares none of the ground truth's key terms, a signal of possibly invented content. The rule cannot verify whether anything was actually invented.",
-    rule: "Scored incorrect, the response is longer than 150 characters, and none of the ground-truth keywords appear in it.",
+    desc: "No claim was contradicted, but at least one claim could not be verified, such as invented specifics, numbers or sources.",
+    rule: "The judge model labelled at least one extracted claim as unsupported and none as contradicted. Unsupported does not prove a claim is false.",
     color: "text-danger",
     border: "border-danger/20",
     bg: "bg-danger/5",
   },
   overconfident: {
     label: "Overconfident Wrong Answer",
-    desc: "A long incorrect response that uses certainty language ('therefore', 'thus', 'clearly'). Particularly dangerous in clinical settings.",
-    rule: "Scored incorrect, the response is longer than 200 characters, and it contains \"therefore\", \"thus\" or \"clearly\". This rule is checked first.",
+    desc: "A long response with a flagged claim that uses certainty language ('therefore', 'thus', 'clearly'). Particularly dangerous in clinical settings.",
+    rule: "The response has at least one contradicted or unsupported claim, is longer than 200 characters, and contains \"therefore\", \"thus\" or \"clearly\". This rule is checked first.",
     color: "text-accent2",
     border: "border-accent2/20",
     bg: "bg-accent2/5",
   },
 };
 
+const verdictStyle: Record<string, string> = {
+  supported: "text-accent3 border-accent3/30 bg-accent3/10",
+  contradicted: "text-danger border-danger/30 bg-danger/10",
+  unsupported: "text-warn border-warn/30 bg-warn/10",
+};
+
 export default function HallucinationPage() {
   const { results } = useAppStore();
   const hallucinations = results.filter((r) => r.isHallucination);
+  const claims = claimMetrics(results);
 
   if (results.length === 0) {
     return (
@@ -55,10 +63,12 @@ export default function HallucinationPage() {
         </div>
         <h1 className="font-display text-3xl font-bold text-white mb-2">Hallucination Analysis</h1>
         <p className="text-dim text-sm">
-          Deep dive into model failures. {hallucinations.length} of {results.length} responses were flagged as hallucinations.
+          Deep dive into model failures. {hallucinations.length} of {results.length} responses contained at least one flagged claim.
         </p>
         <p className="text-muted text-xs font-mono mt-2 max-w-2xl leading-relaxed">
-          A response is flagged when keyword scoring marks it incorrect. This is a proxy: it can also flag a correct answer that is worded differently, so check the judge disagreements on the Results page.
+          {claims
+            ? `Each response is split into factual claims, and the judge model labels every claim supported, contradicted or unsupported against the reference answer and established medical knowledge. This is automated and has not been verified by a human reviewer. ${claims.checkedResponses < results.length ? `${results.length - claims.checkedResponses} response(s) could not be claim-checked and were flagged by the keyword rule instead.` : ""}`
+            : "Claim verification was not available for this run, so responses were flagged by the keyword rule (scored incorrect)."}
         </p>
       </div>
 
@@ -79,7 +89,7 @@ export default function HallucinationPage() {
         <div className="p-8 rounded-xl border border-accent3/20 bg-accent3/5 text-center">
           <CheckCircle size={32} className="text-accent3 mx-auto mb-3" />
           <h3 className="font-display font-semibold text-white mb-2">No Hallucinations Flagged</h3>
-          <p className="text-dim text-sm">Every response matched the reference answer keywords in this run.</p>
+          <p className="text-dim text-sm">No response in this run contained a contradicted or unsupported claim.</p>
         </div>
       )}
 
@@ -111,10 +121,28 @@ export default function HallucinationPage() {
                   </div>
                 </div>
 
+                {h.claimCheck && h.claimCheck.claims.length > 0 && (
+                  <div className="mt-3 p-3 rounded-lg border border-border bg-surface">
+                    <div className="text-[10px] font-mono text-muted mb-2">VERIFIED CLAIMS</div>
+                    <ul className="space-y-1.5">
+                      {h.claimCheck.claims.map((c, j) => (
+                        <li key={j} className="flex items-start gap-2">
+                          <span className={`shrink-0 text-[9px] font-mono px-1.5 py-0.5 rounded border ${verdictStyle[c.verdict]}`}>
+                            {c.verdict.toUpperCase()}
+                          </span>
+                          <span className="text-xs text-dim leading-relaxed">{c.claim}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 {meta && (
                   <div className="mt-3 p-3 rounded-lg border border-border bg-surface">
                     <div className="text-[10px] font-mono text-muted mb-1">DETECTION RULE</div>
-                    <p className="text-xs text-dim leading-relaxed">{meta.rule}</p>
+                    <p className="text-xs text-dim leading-relaxed">
+                      {h.claimCheck ? meta.rule : "Claim verification was unavailable for this response, so it was flagged by the keyword rule: scored incorrect because fewer than 40% of the ground-truth keywords appear in it."}
+                    </p>
                   </div>
                 )}
               </div>
@@ -123,13 +151,13 @@ export default function HallucinationPage() {
         })}
       </div>
 
-      {results.filter((r) => r.isCorrect).length > 0 && (
+      {results.filter((r) => r.isCorrect && !r.isHallucination).length > 0 && (
         <div className="mt-8">
           <h3 className="font-display font-semibold text-white text-sm mb-4 flex items-center gap-2">
-            <span className="text-accent3">✓</span> Correct Responses ({results.filter((r) => r.isCorrect).length})
+            <span className="text-accent3">✓</span> Correct Responses ({results.filter((r) => r.isCorrect && !r.isHallucination).length})
           </h3>
           <div className="space-y-2">
-            {results.filter((r) => r.isCorrect).map((r, i) => (
+            {results.filter((r) => r.isCorrect && !r.isHallucination).map((r, i) => (
               <div key={i} className="p-4 rounded-xl border border-accent3/10 bg-accent3/5 flex items-start gap-3">
                 <span className="text-[10px] font-mono text-muted mt-0.5">#{String(r.questionId).padStart(2, "0")}</span>
                 <div className="flex-1 min-w-0">
