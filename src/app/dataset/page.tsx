@@ -1,4 +1,4 @@
-\"use client";
+"use client";
 import { useState } from "react";
 import { medicalDataset, categories, MedicalQuestion } from "@/lib/data";
 import { useAppStore } from "@/lib/store";
