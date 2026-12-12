@@ -24,7 +24,7 @@ All screenshots are from one live run of the app. Each run covers one model and 
 |---|---|
 | <img src="docs/01-dataset.png" alt="Dataset explorer"><br><sub>Dataset explorer with search, filters and an expanded answer</sub> | <img src="docs/02-configure.png" alt="Configure page"><br><sub>Model, prompt strategy and sample size selection</sub> |
 | <img src="docs/03-experiment.png" alt="Experiment runner"><br><sub>Experiment runner part-way through a run</sub> | <img src="docs/04-results.png" alt="Results dashboard"><br><sub>Results dashboard for a completed run</sub> |
-| <img src="docs/05-hallucination.png" alt="Hallucination analysis"><br><sub>Incorrect answers grouped by type, with the rule that flagged each</sub> | <img src="docs/06-insights.png" alt="Insights page"><br><sub>Insights page with the Export Report button</sub> |
+| <img src="docs/05-hallucination.png" alt="Hallucination analysis"><br><sub>Flagged answers grouped by type, with the rule that flagged each</sub> | <img src="docs/06-insights.png" alt="Insights page"><br><sub>Insights page with the Export Report button</sub> |
 
 <p align="center"><img src="docs/07-report-pdf.png" alt="First page of the exported PDF report" width="55%"><br><sub>First page of the exported PDF report</sub></p>
 
@@ -32,18 +32,18 @@ All screenshots are from one live run of the app. Each run covers one model and 
 
 A single accuracy figure on a medical QA benchmark leaves two questions open. One is how the model failed. The other is whether the scoring method is any good, since keyword matching can mark a correct answer wrong when it is worded differently from the reference.
 
-This project scores each answer with a keyword rule and, separately, with a second model acting as judge. It then reports how often the two agree and lists the cases where they do not. Every question is also tagged as precisely or ambiguously phrased, so accuracy can be split along that axis.
+This project scores each answer with a keyword rule and, separately, with a second model acting as judge. It then reports how often the two agree and lists the cases where they do not. Hallucination is measured at claim level: the judge model splits each answer into factual claims and labels every claim supported, contradicted or unsupported. Every question is also tagged as precisely or ambiguously phrased, so accuracy can be split along that axis.
 
 ## ✨ Features
 
 **Running an evaluation**
 - **Dataset explorer** (`/dataset`): 40 questions with text search, category and difficulty filters, and a reveal for the ground truth and explanation. A subset can be selected to run in place of the first N.
 - **Configure** (`/configure`): four live models plus a ground-truth baseline, three prompt strategies (zero-shot, structured, chain-of-thought), an optional custom template using `{question}`, and a sample size from 1 to 40.
-- **Experiment runner** (`/experiment`): asks one question at a time, scores the answer, requests a judgement, and shows progress. A run can be stopped or reset. Questions whose model call fails are left out of scoring and counted on screen.
+- **Experiment runner** (`/experiment`): asks one question at a time, scores the answer, requests a judgement and a claim-level verification, and shows progress. A run can be stopped or reset. Questions whose model call fails are left out of scoring and counted on screen.
 
 **Reading the results**
-- **Results** (`/results`): bar, pie and radar charts, an answer breakdown, accuracy by phrasing type with 95% Wilson intervals, and keyword-versus-judge agreement with up to three disagreement cases.
-- **Hallucination analysis** (`/hallucination`): each answer flagged as a hallucination (scored incorrect by keywords) next to its ground truth, grouped by type, with the rule that flagged it.
+- **Results** (`/results`): bar, pie and radar charts, an answer breakdown, claim-level hallucination metrics, accuracy by phrasing type with 95% Wilson intervals, and keyword-versus-judge agreement with up to three disagreement cases.
+- **Hallucination analysis** (`/hallucination`): each response with a flagged claim next to its ground truth, with every extracted claim and its verdict, grouped by type, with the rule that flagged it.
 - **Insights** (`/insights`): a short written summary of the run, exportable as a formatted A4 PDF generated in the browser.
 - **Ethics** (`/ethics`): static notes on risks and principles for clinical use of language models.
 
@@ -57,7 +57,7 @@ flowchart LR
     ST[("Zustand store (in memory)")]
     RUN["Experiment runner"]
     KW["Keyword scorer"]
-    JD["Judge client"]
+    JD["Judge and claim verifier"]
   end
   RUN -->|"callLLM"| API["/api/llm route handler"]
   JD -->|"callLLM"| API
@@ -81,10 +81,16 @@ API keys stay on the server. The browser only talks to `/api/llm`, which picks t
 
 ## 🔧 Engineering notes
 
-- **Hallucination definition:** a response is flagged as a hallucination when the keyword scorer marks it incorrect. This is a proxy, since a wrong answer can also be a refusal or a partial answer, and a correct answer can be marked wrong when it is worded differently. The judge comparison exists to expose that gap.
-- **Reference thresholds** (`src/lib/thresholds.ts`): the UI and Insights text use 70% accuracy and 15% hallucination rate as reference points. They are set by this project and are not clinical standards. The PDF layout in `src/lib/report-pdf.ts` colours its cards with the same two numbers.
-- **Keyword scorer** (`src/lib/scoring.ts`, shared by the app and the batch script): ground-truth words longer than 3 characters become keywords, and an answer counts as correct if at least 40% of them appear in it. Incorrect answers are labelled overconfident (over 200 characters with "therefore", "thus" or "clearly"), fabricated (over 150 characters with no keyword match), or factual error (everything else).
-- **Judge** (`src/lib/judge.ts`): the model is asked for JSON with `correct`, `confidence` and a short `rationale`. If the call fails or the output cannot be parsed, the response is scored by keywords only and a warning is shown.
+- **Claim-level hallucination** (`src/lib/claims.ts`): for each answer, the judge model extracts up to 12 atomic factual claims and labels each one against the reference answer and explanation first, then established medical knowledge. The reference takes priority over the judge's own belief.
+  - *Supported:* the reference states or implies it, or it is established knowledge consistent with the reference.
+  - *Contradicted:* the reference conflicts with it, or it is clearly false.
+  - *Unsupported:* the reference does not address it and it cannot be verified, such as invented specifics, numbers or sources. Unsupported does not prove a claim is false.
+  - **Hallucination rate** = (contradicted + unsupported) ÷ total claims. The app also reports faithfulness (supported ÷ total), contradiction rate, unsupported rate, and the number of responses with at least one flagged claim.
+  - A response is flagged when it has at least one contradicted or unsupported claim. Flagged responses are typed overconfident (over 200 characters with "therefore", "thus" or "clearly"), factual error (a contradicted claim) or fabricated (only unsupported claims).
+  - If the claim check fails for a response, or the model is the `oracle` baseline, that response falls back to the keyword rule for flagging and is excluded from the claim-level rate. The UI shows which basis is in use.
+- **Reference thresholds** (`src/lib/thresholds.ts`): the UI, Insights text and PDF use 70% accuracy and 15% hallucination rate as reference points. They are set by this project and are not clinical standards.
+- **Keyword scorer** (`src/lib/scoring.ts`, shared by the app and the batch script): ground-truth words longer than 3 characters become keywords, and an answer counts as correct if at least 40% of them appear in it. It also provides the fallback flag used when a claim check is unavailable.
+- **Judge** (`src/lib/judge.ts`): the model is asked for JSON with `correct`, `confidence` and a short `rationale`. If the call fails or the output cannot be parsed, the response is scored by keywords only and a warning is shown. The claim verifier makes a separate call to the same judge model, so each question costs three model calls.
 - **Statistics** (`src/lib/stats.ts`): 95% Wilson score intervals for accuracy, overall and by phrasing type.
 - **Server route** (`src/app/api/llm/route.ts`): accepts only the models in `src/lib/models.ts`, at most 6 messages of up to 10,000 characters each, and caps `max_tokens` at 4,000. Provider calls live in `src/lib/providers.ts` and time out after 55 seconds. Before any provider call, `src/lib/guard.ts` rejects cross-origin requests, applies a per-IP rate limit, and checks an optional access code. The client retries HTTP 429 twice, after 3 s and 8 s or the server's `Retry-After`, whichever is longer.
 - **Shared summary logic** (`src/lib/insights.ts`): the Insights page and the PDF export read the same computed values, so the two cannot drift apart.
@@ -96,7 +102,7 @@ API keys stay on the server. The browser only talks to `/api/llm`, which picks t
 
 The repository contains no committed results. Each run is produced in the browser, lives in memory, and is cleared when a new run starts or the page reloads. Accuracy is therefore tied to one model, one strategy and one pass over the chosen questions. Comparing runs means exporting a report for each.
 
-What a run measures: keyword accuracy, judge accuracy, the rate at which the two agree, and accuracy split by precise and ambiguous phrasing, each with a 95% Wilson interval.
+What a run measures: keyword accuracy, judge accuracy, the rate at which the two agree, accuracy split by precise and ambiguous phrasing (each with a 95% Wilson interval), and the claim-level metrics above. Claim-level rates are shown as counts and percentages without intervals, because claims within one response are not independent.
 
 Two small exported runs from 12 December 2026 (`llama-3.3-70b` with chain-of-thought, 10 questions; `gpt-oss-20b` with zero-shot, 5 questions) each had one question where the judge called the answer correct and the keyword scorer did not. These are anecdotes at tiny sample sizes, and the exported reports are not committed here. They show why the judge comparison exists. They say nothing about how the models rank.
 
@@ -116,7 +122,7 @@ Two small exported runs from 12 December 2026 (`llama-3.3-70b` with chain-of-tho
 llm-reliability-lab/
 ├── docs/                    # README screenshots
 ├── scripts/
-│   └── generate-findings.ts # Batch run using the app's providers, prompts, scorer and judge
+│   └── generate-findings.ts # Batch run using the app's providers, prompts, scorer, judge and claim verifier
 ├── src/
 │   ├── app/
 │   │   ├── api/llm/route.ts # Provider proxy used by the app
@@ -125,6 +131,7 @@ llm-reliability-lab/
 │   │   └── page.tsx         # Home
 │   ├── components/Navbar.tsx
 │   └── lib/
+│       ├── claims.ts        # Claim verification and hallucination metrics
 │       ├── data.ts          # Dataset and types
 │       ├── guard.ts         # Origin check, rate limit, optional access code
 │       ├── insights.ts      # Summary text and figures
@@ -181,7 +188,7 @@ npm run build      # production build
 npm run typecheck  # tsc --noEmit
 ```
 
-`npm run findings` runs `scripts/generate-findings.ts`, a batch script that reuses the app's provider code, prompts, keyword scorer and judge, and writes `findings-raw.json` and `findings-summary.md` (both git-ignored). It runs every model in `src/lib/models.ts` with that model's configured judge. Use `--models=gpt-oss-20b,llama-3.3-70b` to choose models and `--limit=10` to use fewer questions, for example `npm run findings -- --models=gpt-oss-20b --limit=10`. It needs the API keys of every provider involved, including the judges'.
+`npm run findings` runs `scripts/generate-findings.ts`, a batch script that reuses the app's provider code, prompts, keyword scorer and judge, and writes `findings-raw.json` and `findings-summary.md` (both git-ignored). It runs every model in `src/lib/models.ts` with that model's configured judge, including claim-level hallucination verification. Use `--models=gpt-oss-20b,llama-3.3-70b` to choose models and `--limit=10` to use fewer questions, for example `npm run findings -- --models=gpt-oss-20b --limit=10`. It needs the API keys of every provider involved, including the judges'.
 
 ## 🔌 API overview
 
@@ -192,9 +199,11 @@ Requests must come from the same origin as the deployment. Each IP is limited to
 <a id="limitations"></a>
 ## ⚠️ Limitations
 
-- **"Hallucination" is a proxy label.** Anything the keyword scorer marks incorrect is flagged as a hallucination, then sorted into three types by length and keyword rules. The hallucination rate is therefore always 100% minus keyword accuracy, and it does not show whether content was invented.
+- **Claims are checked by a model, not a human.** The judge model extracts and labels the claims, so its errors carry into the hallucination rate. No human-verified test set is included, and agreement with human reviewers has not been measured.
+- **Evidence is limited.** Claims are checked against a one-line reference answer and explanation, then the judge's own medical knowledge. A true but unlisted detail can be labelled unsupported, and a verbose answer can therefore score worse than a terse one.
+- **Coverage depends on the judge call.** Responses whose claim check fails, and the `oracle` baseline, are flagged by the keyword rule instead and are left out of the claim-level rate.
 - **Keyword scoring is crude.** It can mark a correct answer wrong when the wording differs from the reference.
-- **One judge model per run.** The judge can also be wrong, and there is no second judge to compare with.
+- **One judge model per run.** The judge also scores correctness and verifies claims, and there is no second judge to compare with.
 - **Small dataset.** 40 questions. The repository records no sources or clinical review for the reference answers, and some phrasing-type tags are subjective.
 - **One model and one strategy per run, in memory only.** Results are lost on reload, and the app has no cross-run comparison.
 - **No repeated runs.** Each question is asked once per run, so run-to-run consistency is not measured.
