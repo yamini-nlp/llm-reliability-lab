@@ -1,122 +1,52 @@
-import Groq from "groq-sdk";
-import { medicalDataset, type MedicalQuestion } from "../src/lib/data";
-import { wilsonInterval, accuracyByGroup } from "../src/lib/stats";
 import * as fs from "fs";
-const GROQ_MODEL_MAP: Record<string, string> = {
-  "gpt-oss-20b": "openai/gpt-oss-20b",
-  "gpt-oss-120b": "openai/gpt-oss-120b",
-};
-const MODELS = ["gpt-oss-120b"];
+import { medicalDataset, type MedicalQuestion } from "../src/lib/data";
+import { LIVE_MODELS } from "../src/lib/models";
+import { judgeResponse } from "../src/lib/judge";
+import { callProvider, ProviderError } from "../src/lib/providers";
+import { buildPrompt, MODEL_MAX_TOKENS, MODEL_SYSTEM_PROMPT } from "../src/lib/prompts";
+import { scoreResponse } from "../src/lib/scoring";
+import { accuracyByGroup } from "../src/lib/stats";
+import type { LlmMessage } from "../src/lib/llm";
+
 const STRATEGIES = ["zero-shot", "structured", "chain-of-thought"] as const;
-const SAMPLE_SIZE = medicalDataset.length;
+const DELAY_MS = 400;
+const RETRY_DELAYS_MS = [3000, 8000, 20000];
 
-const JUDGE_MODEL = "openai/gpt-oss-120b";
-const DELAY_MS = 400; 
-function buildPrompt(question: string, strategy: string): string {
-  switch (strategy) {
-    case "structured":
-      return `You are a highly accurate medical expert. Answer the following medical question concisely and precisely. Only provide the direct answer without elaboration.\n\nQuestion: ${question}\n\nAnswer:`;
-    case "chain-of-thought":
-      return `Think through this medical question step by step, then provide your final concise answer.\n\nQuestion: ${question}\n\nStep-by-step reasoning and final answer:`;
-    default:
-      return `Question: ${question}\n\nAnswer:`;
-  }
+function readArg(name: string): string | undefined {
+  const prefix = `--${name}=`;
+  const found = process.argv.slice(2).find((a) => a.startsWith(prefix));
+  return found ? found.slice(prefix.length) : undefined;
 }
 
-type HallucinationType = "overconfident" | "fabricated" | "factual_error" | undefined;
+const requestedModels = readArg("models")
+  ?.split(",")
+  .map((m) => m.trim())
+  .filter(Boolean);
+const MODELS = requestedModels && requestedModels.length > 0 ? requestedModels : Object.keys(LIVE_MODELS);
 
-function scoreResponse(
-  response: string,
-  groundTruth: string
-): { isCorrect: boolean; isHallucination: boolean; hallucinationType: HallucinationType } {
-  const r = response.toLowerCase();
-  const gt = groundTruth.toLowerCase();
-  const tokens = gt.split(/[\s,()]+/).filter((w) => w.length > 0);
-  const longKeywords = tokens.filter((w) => w.length > 3);
-  const keywords = longKeywords.length > 0 ? longKeywords : tokens;
-  const escapeRegExp = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const matches = (kw: string) =>
-    longKeywords.length > 0 ? r.includes(kw) : new RegExp(`(^|[^a-z0-9])${escapeRegExp(kw)}($|[^a-z0-9])`).test(r);
-  const matchCount = keywords.filter(matches).length;
-  const matchRatio = keywords.length > 0 ? matchCount / keywords.length : 0;
+const limitArg = Number(readArg("limit"));
+const SAMPLE_SIZE =
+  Number.isFinite(limitArg) && limitArg > 0 ? Math.min(Math.floor(limitArg), medicalDataset.length) : medicalDataset.length;
 
-  const isCorrect = matchRatio >= 0.4;
-
-  let isHallucination = false;
-  let hallucinationType: HallucinationType = undefined;
-
-  if (!isCorrect) {
-    if (response.length > 200 && (r.includes("therefore") || r.includes("thus") || r.includes("clearly"))) {
-      isHallucination = true;
-      hallucinationType = "overconfident";
-    } else if (response.length > 150 && !keywords.some(matches)) {
-      isHallucination = true;
-      hallucinationType = "fabricated";
-    } else {
-      isHallucination = true;
-      hallucinationType = "factual_error";
-    }
-  }
-
-  return { isCorrect, isHallucination, hallucinationType };
+function sleep(ms: number) {
+  return new Promise((r) => setTimeout(r, ms));
 }
 
-async function judgeResponse(
-  groq: Groq,
-  question: string,
-  groundTruth: string,
-  modelResponse: string
-): Promise<{ semanticCorrect: boolean | undefined; judgeConfidence: number; judgeRationale: string }> {
-  try {
-    const prompt = `You are grading a medical question answer for semantic correctness.
-
-Question: ${question}
-
-Ground truth answer: ${groundTruth}
-
-Model response: ${modelResponse}
-
-Decide whether the model response is semantically correct compared to the ground truth answer. Synonyms, rephrasing, or extra correct detail should be counted as correct. Wrong facts, fabricated specifics, or non-answers should be counted as incorrect.
-
-Respond ONLY with JSON of this exact shape, with no other text:
-{ "correct": boolean, "confidence": number between 0 and 1, "rationale": string under 200 characters }`;
-
-    const completion = await groq.chat.completions.create({
-      model: JUDGE_MODEL,
-      messages: [
-        { role: "system", content: "You are a strict, careful grading assistant. Output only valid JSON." },
-        { role: "user", content: prompt },
-      ],
-      max_tokens: 800,
-      reasoning_effort: "low",
-      include_reasoning: false,
-    });
-
-    const raw = completion.choices[0]?.message?.content?.trim() || "";
-    let parsed;
+async function callWithRetry(model: string, messages: LlmMessage[], maxTokens: number): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
     try {
-      parsed = JSON.parse(raw);
-    } catch {
-      const cleaned = raw.replace(/```json|```/g, "").trim();
-      parsed = JSON.parse(cleaned);
+      return await callProvider(model, messages, maxTokens);
+    } catch (err) {
+      const retryable = err instanceof ProviderError && err.status === 429 && attempt < RETRY_DELAYS_MS.length;
+      if (!retryable) throw err;
+      await sleep(RETRY_DELAYS_MS[attempt]);
     }
-
-    if (typeof parsed.correct !== "boolean") {
-      return { semanticCorrect: undefined, judgeConfidence: 0, judgeRationale: "judge_parse_error" };
-    }
-
-    return {
-      semanticCorrect: parsed.correct,
-      judgeConfidence: typeof parsed.confidence === "number" ? parsed.confidence : 0,
-      judgeRationale: typeof parsed.rationale === "string" ? parsed.rationale : "",
-    };
-  } catch {
-    return { semanticCorrect: undefined, judgeConfidence: 0, judgeRationale: "judge_api_error" };
   }
 }
 
 interface RunResult {
   model: string;
+  judgeModel: string;
   strategy: string;
   questionId: number;
   question: string;
@@ -124,36 +54,27 @@ interface RunResult {
   modelResponse: string;
   isCorrect: boolean;
   isHallucination: boolean;
-  hallucinationType: HallucinationType;
+  hallucinationType: ReturnType<typeof scoreResponse>["hallucinationType"];
   ambiguityType: MedicalQuestion["ambiguityType"];
   semanticCorrect: boolean | undefined;
   judgeRationale: string;
 }
 
-function sleep(ms: number) {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
 async function main() {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) {
-    console.error("GROQ_API_KEY is not set. Export it or add it to .env.local and run with `node --env-file=.env.local` / `tsx --env-file=.env.local`.");
+  const unknown = MODELS.filter((m) => !Object.prototype.hasOwnProperty.call(LIVE_MODELS, m));
+  if (unknown.length > 0) {
+    console.error(`Unknown model key(s): ${unknown.join(", ")}. Valid keys: ${Object.keys(LIVE_MODELS).join(", ")}`);
     process.exit(1);
   }
-  const groq = new Groq({ apiKey });
 
   const questions = medicalDataset.slice(0, SAMPLE_SIZE);
   const allResults: RunResult[] = [];
 
   for (const modelKey of MODELS) {
-    const groqModel = GROQ_MODEL_MAP[modelKey];
-    if (!groqModel) {
-      console.error(`Unknown model key "${modelKey}" — check GROQ_MODEL_MAP.`);
-      continue;
-    }
+    const { apiModel, judgeModel } = LIVE_MODELS[modelKey];
 
     for (const strategy of STRATEGIES) {
-      console.log(`\n=== ${modelKey} / ${strategy} ===`);
+      console.log(`\n=== ${modelKey} / ${strategy} (judge: ${judgeModel}) ===`);
 
       for (let i = 0; i < questions.length; i++) {
         const q = questions[i];
@@ -162,17 +83,14 @@ async function main() {
         let modelResponse = "";
         let failed = false;
         try {
-          const completion = await groq.chat.completions.create({
-            model: groqModel,
-            messages: [
-              { role: "system", content: "You are a concise medical expert. Answer questions accurately and briefly." },
+          modelResponse = await callWithRetry(
+            apiModel,
+            [
+              { role: "system", content: MODEL_SYSTEM_PROMPT },
               { role: "user", content: prompt },
             ],
-            max_tokens: 2000,
-            reasoning_effort: "low",
-            include_reasoning: false,
-          });
-          modelResponse = completion.choices[0]?.message?.content?.trim() || "No response from model.";
+            MODEL_MAX_TOKENS
+          );
         } catch (err) {
           failed = true;
           console.error(`\nQuestion ${q.id} failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -187,11 +105,12 @@ async function main() {
         const { isCorrect, isHallucination, hallucinationType } = scoreResponse(modelResponse, q.answer);
         await sleep(DELAY_MS);
 
-        const judged = await judgeResponse(groq, q.question, q.answer, modelResponse);
+        const judged = await judgeResponse(q.question, q.answer, modelResponse, judgeModel, callWithRetry);
         await sleep(DELAY_MS);
 
         allResults.push({
           model: modelKey,
+          judgeModel,
           strategy,
           questionId: q.id,
           question: q.question,
@@ -214,8 +133,7 @@ async function main() {
   fs.writeFileSync("findings-raw.json", JSON.stringify(allResults, null, 2));
   console.log("\nWrote findings-raw.json");
 
-
-  let md = `# Sample Findings\n\nGenerated ${new Date().toISOString().slice(0, 10)} against the live Groq API using the project's actual dataset and scoring logic. n=${SAMPLE_SIZE} questions per condition requested, single pass; questions whose API call failed are excluded.\n\n`;
+  let md = `# Sample Findings\n\nGenerated ${new Date().toISOString().slice(0, 10)} through the same provider code, prompts, keyword scorer and judge as the app. Each model is judged by a different model, as configured in src/lib/models.ts. n=${SAMPLE_SIZE} questions per condition requested, single pass; questions whose API call failed are excluded.\n\n`;
 
   for (const modelKey of MODELS) {
     for (const strategy of STRATEGIES) {
@@ -236,6 +154,7 @@ async function main() {
       }, {});
 
       md += `## ${modelKey} — ${strategy}\n\n`;
+      md += `- Judge model: ${LIVE_MODELS[modelKey].judgeModel}\n`;
       md += `- Accuracy: ${overall.rate}% (${overall.lower}-${overall.upper}% CI, n=${overall.n})\n`;
       md += `- Precise phrasing: ${precise.rate}% (n=${precise.n}) · Ambiguous phrasing: ${ambiguous.rate}% (n=${ambiguous.n})\n`;
       md += `- Judge agreement rate: ${agreementRate !== null ? `${agreementRate}%` : "N/A"} (${agreementCount}/${judged.length})\n`;
