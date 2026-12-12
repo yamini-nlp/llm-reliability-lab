@@ -11,8 +11,8 @@ const terminalLines = [
   "$ connecting to llm provider apis...",
   "$ prompt strategies: zero-shot | structured | chain-of-thought",
   "$ running evaluation pipeline...",
-  "> scoring: keyword-match + llm-as-judge",
-  "> metrics: accuracy | wilson 95% ci | judge agreement",
+  "> scoring: keyword-match + llm-as-judge + claim-level verification",
+  "> metrics: accuracy | wilson 95% ci | judge agreement | hallucination rate",
   "$ experiment complete. generating report...",
 ];
 
@@ -74,7 +74,7 @@ const features = [
   {
     icon: <AlertTriangle size={20} />,
     title: "Hallucination Detection",
-    desc: "Flags incorrect answers as hallucinations and sorts them into factual errors, fabricated-looking responses and overconfident wrong answers using transparent rules.",
+    desc: "Splits each answer into factual claims, verifies every claim as supported, contradicted or unsupported, and reports a claim-level hallucination rate.",
     color: "text-danger",
     border: "border-danger/20",
     bg: "bg-danger/5",
