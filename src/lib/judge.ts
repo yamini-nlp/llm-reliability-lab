@@ -1,4 +1,6 @@
-import { callLLM } from "./llm";
+import { callLLM, type LlmMessage } from "./llm";
+
+export type LlmCaller = (model: string, messages: LlmMessage[], maxTokens: number) => Promise<string>;
 
 export interface JudgeResult {
   semanticCorrect: boolean | undefined;
@@ -30,7 +32,8 @@ export async function judgeResponse(
   question: string,
   groundTruth: string,
   modelResponse: string,
-  judgeModel: string
+  judgeModel: string,
+  call: LlmCaller = callLLM
 ): Promise<JudgeResult> {
   let raw: string;
   try {
@@ -47,7 +50,7 @@ Decide whether the model response is semantically correct compared to the ground
 Respond ONLY with JSON of this exact shape, with no other text:
 { "correct": boolean, "confidence": number between 0 and 1, "rationale": string under 200 characters }`;
 
-    raw = await callLLM(
+    raw = await call(
       judgeModel,
       [
         { role: "system", content: "You are a strict, careful grading assistant. Output only valid JSON." },
