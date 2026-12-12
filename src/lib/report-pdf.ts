@@ -1,6 +1,7 @@
 import type { jsPDF } from "jspdf";
 import type { ExperimentResult } from "./data";
 import { computeInsights, type Tone } from "./insights";
+import { ACCURACY_REFERENCE_PCT, HALLUCINATION_LIMIT_PCT } from "./thresholds";
 
 const C = {
   navy: "#0a0a0f",
@@ -194,13 +195,16 @@ export async function createReportPdf(results: ExperimentResult[]): Promise<jsPD
       label: "ACCURACY",
       value: `${d.accuracy}%`,
       sub: `95% CI ${d.overall.lower}-${d.overall.upper}%`,
-      color: d.accuracy >= 70 ? C.green : C.amber,
+      color: d.accuracy >= ACCURACY_REFERENCE_PCT ? C.green : C.amber,
     },
     {
       label: "HALLUCINATION RATE",
       value: `${d.hallucinationRate}%`,
-      sub: `${d.hallucinated} of ${d.total} responses`,
-      color: d.hallucinationRate <= 15 ? C.green : C.red,
+      sub:
+        d.hallucinationBasis === "claims" && d.claims
+          ? `${d.claims.contradicted + d.claims.unsupported} of ${d.claims.totalClaims} claims`
+          : `${d.hallucinated} of ${d.total} responses (keyword)`,
+      color: d.hallucinationRate <= HALLUCINATION_LIMIT_PCT ? C.green : C.red,
     },
     {
       label: "JUDGE ACCURACY",
@@ -284,6 +288,32 @@ export async function createReportPdf(results: ExperimentResult[]): Promise<jsPD
     y += 18;
   };
 
+  const metricTable = (tableRows: [string, string][]) => {
+    ensure(8 + tableRows.length * 8);
+    fill(C.navy2);
+    doc.roundedRect(M, y, CW, 8, 1.5, 1.5, "F");
+    font(7, "bold", "courier");
+    ink(C.cyanLight);
+    doc.text("METRIC", M + 4, y + 5.2, { charSpace: 0.6 });
+    doc.text("VALUE", M + CW * 0.45, y + 5.2, { charSpace: 0.6 });
+    y += 8;
+    tableRows.forEach(([k, v], i) => {
+      fill(i % 2 === 0 ? C.panel : C.white);
+      doc.rect(M, y, CW, 8, "F");
+      font(9, "normal");
+      ink(C.body);
+      doc.text(k, M + 4, y + 5.3);
+      font(9, "bold");
+      ink(C.ink);
+      doc.text(clean(v), M + CW * 0.45, y + 5.3);
+      y += 8;
+    });
+    stroke(C.rule);
+    doc.setLineWidth(0.25);
+    doc.line(M, y, W - M, y);
+    y += 5;
+  };
+
   section("Accuracy by Question Phrasing", C.cyan);
   barRow(
     "Precise phrasing",
@@ -306,6 +336,21 @@ export async function createReportPdf(results: ExperimentResult[]): Promise<jsPD
   barRow("Fabricated information", String(d.fabricatedCount), pctOf(d.fabricatedCount), C.red, `${pctOf(d.fabricatedCount)}% of all responses`);
   barRow("Overconfident wrong answers", String(d.overconfidentCount), pctOf(d.overconfidentCount), C.purple, `${pctOf(d.overconfidentCount)}% of all responses`);
 
+  if (d.claims) {
+    const c = d.claims;
+    const pc = (v: number | null) => (v === null ? "N/A" : `${v}%`);
+    section("Claim-Level Hallucination Metrics", C.red);
+    metricTable([
+      ["Responses claim-checked", `${c.checkedResponses} of ${d.total}`],
+      ["Claims extracted", String(c.totalClaims)],
+      ["Supported claims (faithfulness)", `${c.supported}  (${pc(c.faithfulness)})`],
+      ["Contradicted claims", `${c.contradicted}  (${pc(c.contradictionRate)})`],
+      ["Unsupported claims", `${c.unsupported}  (${pc(c.unsupportedRate)})`],
+      ["Hallucination rate (claim-level)", pc(c.hallucinationRate)],
+      ["Responses with a flagged claim", `${c.responsesFlagged} of ${c.checkedResponses}`],
+    ]);
+  }
+
   section("Scoring Method Validity", C.green);
   const rows: [string, string][] = [
     ["Judged responses", String(d.judgedCount)],
@@ -317,29 +362,7 @@ export async function createReportPdf(results: ExperimentResult[]): Promise<jsPD
       d.judge.n > 0 ? `${d.judge.rate}%  (95% CI ${d.judge.lower}-${d.judge.upper}%, n=${d.judge.n})` : "N/A",
     ],
   ];
-  ensure(8 + rows.length * 8);
-  fill(C.navy2);
-  doc.roundedRect(M, y, CW, 8, 1.5, 1.5, "F");
-  font(7, "bold", "courier");
-  ink(C.cyanLight);
-  doc.text("METRIC", M + 4, y + 5.2, { charSpace: 0.6 });
-  doc.text("VALUE", M + CW * 0.45, y + 5.2, { charSpace: 0.6 });
-  y += 8;
-  rows.forEach(([k, v], i) => {
-    fill(i % 2 === 0 ? C.panel : C.white);
-    doc.rect(M, y, CW, 8, "F");
-    font(9, "normal");
-    ink(C.body);
-    doc.text(k, M + 4, y + 5.3);
-    font(9, "bold");
-    ink(C.ink);
-    doc.text(clean(v), M + CW * 0.45, y + 5.3);
-    y += 8;
-  });
-  stroke(C.rule);
-  doc.setLineWidth(0.25);
-  doc.line(M, y, W - M, y);
-  y += 5;
+  metricTable(rows);
 
   if (d.judgedCount > 0 && d.disagreements.length === 0) {
     const h = 10;
@@ -382,9 +405,9 @@ export async function createReportPdf(results: ExperimentResult[]): Promise<jsPD
 
   section("Detailed Results", C.cyan, 62);
   results.forEach((r, i) => {
-    const status = r.isCorrect ? "CORRECT" : r.isHallucination ? `HALLUCINATION${r.hallucinationType ? ` (${r.hallucinationType.replace("_", " ").toUpperCase()})` : ""}` : "INCORRECT";
-    const sMain = r.isCorrect ? C.green : r.isHallucination ? C.red : C.amber;
-    const sTint = r.isCorrect ? C.greenTint : r.isHallucination ? C.redTint : C.amberTint;
+    const status = r.isHallucination ? `HALLUCINATION${r.hallucinationType ? ` (${r.hallucinationType.replace("_", " ").toUpperCase()})` : ""}` : r.isCorrect ? "CORRECT" : "INCORRECT";
+    const sMain = r.isHallucination ? C.red : r.isCorrect ? C.green : C.amber;
+    const sTint = r.isHallucination ? C.redTint : r.isCorrect ? C.greenTint : C.amberTint;
 
     const qRows = wrap(`Q${i + 1}. ${r.question}`, 10, CW - 12, "bold");
     const gtRows = wrap(r.groundTruth, 9, CW - 12);
