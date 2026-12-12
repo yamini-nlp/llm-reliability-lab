@@ -82,12 +82,12 @@ export const medicalDataset: MedicalQuestion[] = [
   },
   {
     id: 8,
-    question: "Which electrolyte abnormality is most commonly associated with digoxin toxicity?",
+    question: "Which electrolyte abnormality most increases the risk of developing digoxin toxicity?",
     answer: "Hypokalemia",
     category: "Pharmacology",
     difficulty: "hard",
-    explanation: "Hypokalemia potentiates digoxin toxicity by increasing its binding to Na+/K+-ATPase.",
-    ambiguityType: "ambiguous",
+    explanation: "Hypokalemia increases the risk of digoxin toxicity because less potassium competes with digoxin for binding to the Na+/K+-ATPase. In acute overdose the serum potassium is typically raised instead, and hyperkalemia there marks severity.",
+    ambiguityType: "precise",
     sourceType: "textbook_fact",
   },
   {
