@@ -9,7 +9,7 @@ export interface JudgeResult {
   error?: string;
 }
 
-function extractJson(raw: string): unknown {
+export function extractJson(raw: string): unknown {
   try {
     return JSON.parse(raw);
   } catch {
