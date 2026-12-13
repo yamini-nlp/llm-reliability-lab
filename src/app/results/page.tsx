@@ -10,6 +10,9 @@ import { accuracyByGroup, judgeAccuracy } from "@/lib/stats";
 import { medicalDataset } from "@/lib/data";
 import { ACCURACY_REFERENCE_PCT, HALLUCINATION_LIMIT_PCT } from "@/lib/thresholds";
 import { claimMetrics, hallucinationHeadline } from "@/lib/claims";
+import { nliMetrics } from "@/lib/nli";
+import { consistencyMetrics } from "@/lib/selfcheck";
+import { reviewProgress } from "@/lib/detection";
 
 const COLORS = ["#6ee7f7", "#f87171", "#a78bfa", "#34d399", "#f59e0b"];
 
@@ -34,6 +37,10 @@ export default function ResultsPage() {
   const hallucinated = results.filter((r) => r.isHallucination).length;
   const accuracy = Math.round((correct / total) * 100);
   const claims = claimMetrics(results);
+  const nli = nliMetrics(results);
+  const consistency = consistencyMetrics(results);
+  const review = reviewProgress(results);
+  const fmt = (v: number | null) => (v === null ? "N/A" : `${v}%`);
   const headline = hallucinationHeadline(results);
   const hallucinationRate = headline.rate;
   const incorrectUnflagged = results.filter((r) => !r.isCorrect && !r.isHallucination).length;
@@ -226,6 +233,62 @@ export default function ResultsPage() {
           </p>
         </div>
       )}
+
+      {nli && (
+        <div className="mb-8 p-5 rounded-xl border border-border bg-surface/50">
+          <h3 className="font-display font-semibold text-white text-sm mb-4">NLI Check (reference only)</h3>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+            {[
+              { label: "Entailed", value: fmt(nli.entailmentRate), sub: `${nli.entailment} claims`, color: "text-accent3" },
+              { label: "Contradicted", value: fmt(nli.contradictionRate), sub: `${nli.contradiction} claims`, color: "text-danger" },
+              { label: "Neutral", value: fmt(nli.neutralRate), sub: `${nli.neutral} claims`, color: "text-warn" },
+              { label: "Knowledge reliance", value: fmt(nli.knowledgeRelianceRate), sub: "supported claims the reference does not state", color: "text-accent2" },
+            ].map((m, i) => (
+              <div key={i} className="p-3 rounded-lg border border-border bg-bg">
+                <div className="text-[10px] font-mono text-muted mb-1">{m.label}</div>
+                <div className={`font-display text-xl font-bold ${m.color}`}>{m.value}</div>
+                <div className="text-[10px] font-mono text-muted">{m.sub}</div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[10px] font-mono text-muted leading-relaxed">
+            The judge model labels each claim as entailed, contradicted or neutral using only the reference answer and explanation, with no outside knowledge. This is an LLM-based NLI check, not a dedicated NLI model. Knowledge reliance is the share of claims the claim verifier called supported that the reference alone does not entail.
+          </p>
+        </div>
+      )}
+
+      {consistency && (
+        <div className="mb-8 p-5 rounded-xl border border-border bg-surface/50">
+          <h3 className="font-display font-semibold text-white text-sm mb-4">SelfCheck Consistency</h3>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+            {[
+              { label: "Mean SelfCheck score", value: consistency.meanScore === null ? "N/A" : String(consistency.meanScore), sub: "0 consistent, 1 inconsistent", color: "text-accent2" },
+              { label: "Inconsistent claims", value: fmt(consistency.inconsistentClaimRate), sub: `of ${consistency.totalClaims} claims, ${consistency.sampleCount} samples`, color: "text-warn" },
+              { label: "Verifier-flagged claims caught", value: fmt(consistency.flaggedClaimsDetectedRate), sub: "also inconsistent across samples", color: "text-danger" },
+              { label: "Supported claims consistent", value: fmt(consistency.supportedClaimsConsistentRate), sub: "also stable across samples", color: "text-accent3" },
+            ].map((m, i) => (
+              <div key={i} className="p-3 rounded-lg border border-border bg-bg">
+                <div className="text-[10px] font-mono text-muted mb-1">{m.label}</div>
+                <div className={`font-display text-xl font-bold ${m.color}`}>{m.value}</div>
+                <div className="text-[10px] font-mono text-muted">{m.sub}</div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[10px] font-mono text-muted leading-relaxed">
+            The model is asked the same question again at temperature 1, and the judge model checks whether each sampled answer supports each claim. A claim is inconsistent when fewer than half of the samples support it. {consistency.responsesFlagged} of {consistency.checkedResponses} responses had at least one inconsistent claim.
+          </p>
+        </div>
+      )}
+
+      <div className="mb-8 p-5 rounded-xl border border-border bg-surface/50">
+        <h3 className="font-display font-semibold text-white text-sm mb-2">Human Review</h3>
+        <p className="text-xs text-dim font-mono">
+          {review.reviewed} of {review.total} responses reviewed.{" "}
+          <Link href="/hallucination" className="text-accent hover:underline">
+            Review responses to measure detector precision, recall and F1
+          </Link>
+        </p>
+      </div>
 
       <div className="mb-8 p-5 rounded-xl border border-border bg-surface/50">
         <h3 className="font-display font-semibold text-white text-sm mb-4">Accuracy by Question Phrasing</h3>
