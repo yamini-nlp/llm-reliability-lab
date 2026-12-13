@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { ExperimentConfig, ExperimentResult, MedicalQuestion } from "./data";
+import type { HumanLabel } from "./detection";
 
 interface AppStore {
   config: ExperimentConfig;
@@ -12,6 +13,7 @@ interface AppStore {
   setResults: (results: ExperimentResult[]) => void;
   addResult: (result: ExperimentResult) => void;
   clearResults: () => void;
+  setHumanLabel: (index: number, label: HumanLabel | undefined) => void;
 
   isRunning: boolean;
   setIsRunning: (v: boolean) => void;
@@ -25,6 +27,7 @@ export const useAppStore = create<AppStore>((set) => ({
     promptStrategy: "zero-shot",
     sampleCount: 5,
     customPrompt: "",
+    selfCheckSamples: 0,
   },
   setConfig: (config) =>
     set((state) => ({ config: { ...state.config, ...config } })),
@@ -37,6 +40,10 @@ export const useAppStore = create<AppStore>((set) => ({
   addResult: (result) =>
     set((state) => ({ results: [...state.results, result] })),
   clearResults: () => set({ results: [] }),
+  setHumanLabel: (index, label) =>
+    set((state) => ({
+      results: state.results.map((r, i) => (i === index ? { ...r, humanLabel: label } : r)),
+    })),
 
   isRunning: false,
   setIsRunning: (isRunning) => set({ isRunning }),
