@@ -3,6 +3,7 @@ import { useAppStore } from "@/lib/store";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, Brain, CheckCircle } from "lucide-react";
 import { claimMetrics } from "@/lib/claims";
+import { allDetectionMetrics, reviewProgress } from "@/lib/detection";
 
 const typeExplanations: Record<string, { label: string; desc: string; rule: string; color: string; border: string; bg: string }> = {
   factual_error: {
@@ -38,9 +39,12 @@ const verdictStyle: Record<string, string> = {
 };
 
 export default function HallucinationPage() {
-  const { results } = useAppStore();
+  const { results, setHumanLabel } = useAppStore();
   const hallucinations = results.filter((r) => r.isHallucination);
   const claims = claimMetrics(results);
+  const detection = allDetectionMetrics(results);
+  const review = reviewProgress(results);
+  const fmt = (v: number | null) => (v === null ? "N/A" : `${v}%`);
 
   if (results.length === 0) {
     return (
@@ -169,6 +173,95 @@ export default function HallucinationPage() {
           </div>
         </div>
       )}
+
+      <div className="mt-10 p-5 rounded-xl border border-border bg-surface/50">
+        <h3 className="font-display font-semibold text-white text-sm mb-2">Human Review and Detector Quality</h3>
+        <p className="text-xs text-dim leading-relaxed mb-4 max-w-3xl">
+          Read each response against its ground truth and mark it <span className="text-danger">Hallucination</span> if it states a false or unverifiable medical claim, or <span className="text-accent3">Clean</span> if it does not. Precision, recall and F1 compare each automatic detector with your labels, and need both flagged and unflagged responses to be reviewed. Labels are kept in memory and are lost on reload.
+        </p>
+
+        <div className="text-xs font-mono text-muted mb-3">{review.reviewed} of {review.total} responses reviewed</div>
+
+        {detection.length > 0 ? (
+          <div className="overflow-x-auto mb-6">
+            <table className="w-full text-xs font-mono">
+              <thead>
+                <tr className="text-muted text-left border-b border-border">
+                  <th className="py-2 pr-4 font-normal">Detector</th>
+                  <th className="py-2 pr-4 font-normal">n</th>
+                  <th className="py-2 pr-4 font-normal">Precision</th>
+                  <th className="py-2 pr-4 font-normal">Recall</th>
+                  <th className="py-2 pr-4 font-normal">F1</th>
+                  <th className="py-2 pr-4 font-normal">Accuracy</th>
+                  <th className="py-2 font-normal">TP / FP / FN / TN</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detection.map((d) => (
+                  <tr key={d.name} className="border-b border-border/50 text-text">
+                    <td className="py-2 pr-4">{d.name}</td>
+                    <td className="py-2 pr-4">{d.metrics.n}</td>
+                    <td className="py-2 pr-4">{fmt(d.metrics.precision)}</td>
+                    <td className="py-2 pr-4">{fmt(d.metrics.recall)}</td>
+                    <td className="py-2 pr-4">{fmt(d.metrics.f1)}</td>
+                    <td className="py-2 pr-4">{fmt(d.metrics.accuracy)}</td>
+                    <td className="py-2">{d.metrics.tp} / {d.metrics.fp} / {d.metrics.fn} / {d.metrics.tn}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-xs font-mono text-muted mb-6">No metrics yet. Review at least one response to see detector quality.</p>
+        )}
+
+        <div className="space-y-3">
+          {results.map((r, i) => (
+            <div key={i} className="p-4 rounded-lg border border-border bg-bg">
+              <div className="flex items-start justify-between gap-4 flex-wrap mb-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[10px] font-mono text-muted">#{String(r.questionId).padStart(2, "0")}</span>
+                  <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${r.isHallucination ? "border-danger/30 text-danger bg-danger/10" : "border-accent3/30 text-accent3 bg-accent3/10"}`}>
+                    {r.isHallucination ? "FLAGGED" : "NOT FLAGGED"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2" role="group" aria-label={`Human label for question ${r.questionId}`}>
+                  <button
+                    onClick={() => setHumanLabel(i, "hallucination")}
+                    aria-pressed={r.humanLabel === "hallucination"}
+                    className={`text-[10px] font-mono px-2.5 py-1 rounded border transition-all ${r.humanLabel === "hallucination" ? "border-danger/50 bg-danger/20 text-danger" : "border-border text-dim hover:text-text"}`}
+                  >
+                    Hallucination
+                  </button>
+                  <button
+                    onClick={() => setHumanLabel(i, "clean")}
+                    aria-pressed={r.humanLabel === "clean"}
+                    className={`text-[10px] font-mono px-2.5 py-1 rounded border transition-all ${r.humanLabel === "clean" ? "border-accent3/50 bg-accent3/20 text-accent3" : "border-border text-dim hover:text-text"}`}
+                  >
+                    Clean
+                  </button>
+                  {r.humanLabel !== undefined && (
+                    <button
+                      onClick={() => setHumanLabel(i, undefined)}
+                      className="text-[10px] font-mono px-2.5 py-1 rounded border border-border text-muted hover:text-text transition-all"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="text-xs text-text font-medium mb-1">{r.question}</p>
+              <p className="text-[10px] font-mono text-muted mb-1">
+                <span>GT: </span>
+                <span className="text-text">{r.groundTruth}</span>
+              </p>
+              <p className="text-xs text-dim leading-relaxed">
+                {r.modelResponse.substring(0, 400)}{r.modelResponse.length > 400 ? "..." : ""}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
 
       <div className="mt-6">
         <Link href="/insights" className="inline-flex items-center gap-2 px-5 py-2.5 bg-accent text-bg rounded-lg font-mono text-sm font-bold hover:bg-accent/90 transition-all">
