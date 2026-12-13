@@ -13,6 +13,7 @@ const terminalLines = [
   "$ running evaluation pipeline...",
   "> scoring: keyword-match + llm-as-judge + claim-level verification",
   "> metrics: accuracy | wilson 95% ci | judge agreement | hallucination rate",
+  "> extra checks: reference-only nli | optional selfcheck resampling | human review",
   "$ experiment complete. generating report...",
 ];
 
@@ -66,7 +67,7 @@ const features = [
   {
     icon: <GitCompare size={20} />,
     title: "Multi-Model Evaluation",
-    desc: "Run the same questions through live models from several providers and a ground-truth baseline with identical prompts and scoring.",
+    desc: "Run the same questions through live models from several providers and a ground-truth baseline with the same prompts and scoring pipeline. Each model is judged by a different model family, so no model grades itself.",
     color: "text-accent",
     border: "border-accent/20",
     bg: "bg-accent/5",
@@ -74,7 +75,7 @@ const features = [
   {
     icon: <AlertTriangle size={20} />,
     title: "Hallucination Detection",
-    desc: "Splits each answer into factual claims, verifies every claim as supported, contradicted or unsupported, and reports a claim-level hallucination rate.",
+    desc: "Splits each answer into factual claims, labels every claim supported, contradicted or unsupported, and reports a claim-level hallucination rate. Optional NLI, SelfCheck resampling and human review test the detector itself.",
     color: "text-danger",
     border: "border-danger/20",
     bg: "bg-danger/5",
@@ -82,7 +83,7 @@ const features = [
   {
     icon: <BarChart3 size={20} />,
     title: "Prompt Strategy Testing",
-    desc: "Compare zero-shot, structured, and chain-of-thought prompting across identical question sets.",
+    desc: "Run the same question set under zero-shot, structured or chain-of-thought prompts, or your own template. Each run uses one strategy, so compare strategies by running again.",
     color: "text-accent2",
     border: "border-accent2/20",
     bg: "bg-accent2/5",
@@ -107,13 +108,13 @@ const steps = [
   {
     num: "02",
     title: "Run Evaluation",
-    desc: "The pipeline sends questions to the LLM, collects responses, and scores them against reference answers.",
+    desc: "The pipeline sends each question to the model, scores the answer by keyword match and by an LLM judge, then verifies its claims against the reference answer.",
     icon: <Zap size={16} />,
   },
   {
     num: "03",
     title: "Analyze Results",
-    desc: "Explore accuracy metrics, hallucination cases, and prompt strategy charts in a research dashboard.",
+    desc: "Explore accuracy with confidence intervals, claim-level hallucination metrics and flagged cases, then export a PDF report.",
     icon: <BarChart3 size={16} />,
   },
 ];
@@ -176,7 +177,7 @@ export default function LandingPage() {
             Platform Capabilities
           </h2>
           <p className="text-dim text-sm max-w-md mx-auto">
-            Built for reproducible, rigorous evaluation of LLM reliability in
+            Built for structured, transparent evaluation of LLM reliability in
             high-stakes domains.
           </p>
         </div>
@@ -203,7 +204,7 @@ export default function LandingPage() {
             How It Works
           </h2>
           <p className="text-dim text-sm max-w-md mx-auto">
-            Three steps from configuration to publishable research insights.
+            Three steps from configuration to a written summary and PDF report.
           </p>
         </div>
 
@@ -247,9 +248,9 @@ export default function LandingPage() {
               incorrect dosage recommendation can have life-altering consequences.
             </p>
             <p className="text-dim text-sm leading-relaxed mb-6">
-              This platform provides a systematic, reproducible methodology for
-              measuring how reliably LLMs answer medical questions — and where they
-              fail.
+              This platform provides a structured methodology for measuring how
+              reliably LLMs answer medical questions, and where they fail. Results
+              come from small single-pass runs and are indicative only.
             </p>
             <Link
               href="/ethics"
