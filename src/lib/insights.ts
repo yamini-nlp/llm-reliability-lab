@@ -2,6 +2,9 @@ import type { ExperimentResult } from "./data";
 import { accuracyByGroup, judgeAccuracy } from "./stats";
 import { ACCURACY_REFERENCE_PCT, HALLUCINATION_LIMIT_PCT } from "./thresholds";
 import { claimMetrics, hallucinationHeadline, type ClaimMetrics } from "./claims";
+import { nliMetrics, type NliMetrics } from "./nli";
+import { consistencyMetrics, type ConsistencyMetrics } from "./selfcheck";
+import { allDetectionMetrics, reviewProgress, type NamedDetection } from "./detection";
 
 export type Tone = "accent" | "accent2" | "accent3" | "warn" | "danger";
 
@@ -20,6 +23,10 @@ export interface Insights {
   hallucinationRate: number;
   hallucinationBasis: "claims" | "responses";
   claims: ClaimMetrics | null;
+  nli: NliMetrics | null;
+  consistency: ConsistencyMetrics | null;
+  reviewed: number;
+  detection: NamedDetection[];
   model: string;
   strategy: string;
   overall: { rate: number; lower: number; upper: number; n: number };
@@ -46,6 +53,10 @@ export function computeInsights(results: ExperimentResult[]): Insights {
   const hallucinated = results.filter((r) => r.isHallucination).length;
   const accuracy = total > 0 ? Math.round((correct / total) * 100) : 0;
   const claims = claimMetrics(results);
+  const nli = nliMetrics(results);
+  const consistency = consistencyMetrics(results);
+  const reviewed = reviewProgress(results).reviewed;
+  const detection = allDetectionMetrics(results);
   const headline = hallucinationHeadline(results);
   const hallucinationRate = total > 0 ? headline.rate : 0;
   const hallucinationBasis = headline.basis;
@@ -126,6 +137,34 @@ export function computeInsights(results: ExperimentResult[]): Insights {
     },
   ];
 
+  const pct = (v: number | null) => (v === null ? "N/A" : `${v}%`);
+  const signalParts: string[] = [];
+  if (nli) {
+    signalParts.push(
+      `Reference-only NLI labelled ${pct(nli.entailmentRate)} of ${nli.totalClaims} claims entailed, ${pct(nli.contradictionRate)} contradicted and ${pct(nli.neutralRate)} neutral, and ${pct(nli.knowledgeRelianceRate)} of the claims the verifier called supported were not entailed by the reference alone.`
+    );
+  }
+  if (consistency) {
+    signalParts.push(
+      `With ${consistency.sampleCount} resampled answers per question, ${pct(consistency.inconsistentClaimRate)} of claims were inconsistent (mean SelfCheck score ${consistency.meanScore === null ? "N/A" : consistency.meanScore}), and ${pct(consistency.flaggedClaimsDetectedRate)} of the verifier-flagged claims were also inconsistent.`
+    );
+  }
+  const reviewedPipeline = detection.find((d) => d.name.startsWith("Claim-level"));
+  if (reviewedPipeline) {
+    const m = reviewedPipeline.metrics;
+    signalParts.push(
+      `Against ${m.n} human-reviewed responses, the claim-level flag had precision ${pct(m.precision)}, recall ${pct(m.recall)} and F1 ${pct(m.f1)}.`
+    );
+  }
+  if (signalParts.length > 0) {
+    findings.push({
+      num: "06",
+      title: "Additional Hallucination Signals",
+      desc: `${signalParts.join(" ")} These checks are run by the judge model, and detection quality is only as reliable as the human labels entered.`,
+      tone: "accent",
+    });
+  }
+
   const recommendations = [
     "Implement retrieval-augmented generation (RAG) to ground responses in verified medical literature",
     "Use chain-of-thought prompting for complex diagnostic or pharmacological questions",
@@ -151,6 +190,10 @@ export function computeInsights(results: ExperimentResult[]): Insights {
     hallucinationRate,
     hallucinationBasis,
     claims,
+    nli,
+    consistency,
+    reviewed,
+    detection,
     model,
     strategy,
     overall,
