@@ -39,7 +39,8 @@ function askForAccessCode(): string | null {
 export async function callLLM(
   model: string,
   messages: LlmMessage[],
-  maxTokens: number
+  maxTokens: number,
+  temperature?: number
 ): Promise<string> {
   let rateAttempts = 0;
   let codePrompts = 0;
@@ -52,7 +53,7 @@ export async function callLLM(
         "Content-Type": "application/json",
         ...(code ? { "x-access-code": code } : {}),
       },
-      body: JSON.stringify({ model, messages, max_tokens: maxTokens }),
+      body: JSON.stringify({ model, messages, max_tokens: maxTokens, ...(temperature !== undefined ? { temperature } : {}) }),
     });
     const data = await res.json().catch(() => null);
 
