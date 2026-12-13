@@ -129,6 +129,9 @@ export default function ResultsPage() {
               <Bar dataKey="hallucination" fill="#f87171" radius={[4, 4, 0, 0]} name="Responses flagged %" />
             </BarChart>
           </ResponsiveContainer>
+          <p className="mt-3 text-[10px] font-mono text-muted leading-relaxed">
+            Each run uses one strategy, so this chart shows the current run only. Run again with another strategy and compare the reports.
+          </p>
         </div>
 
         <div className="p-5 rounded-xl border border-border bg-surface/50">
@@ -200,7 +203,7 @@ export default function ResultsPage() {
               {accuracy >= ACCURACY_REFERENCE_PCT && <li className="text-xs text-accent3 font-mono">✓ Accuracy at or above the {ACCURACY_REFERENCE_PCT}% reference threshold</li>}
               {hallucinationRate <= HALLUCINATION_LIMIT_PCT && <li className="text-xs text-accent3 font-mono">✓ Hallucination rate within the {HALLUCINATION_LIMIT_PCT}% reference limit</li>}
               {hallucinationRate > HALLUCINATION_LIMIT_PCT && <li className="text-xs text-danger font-mono">⚠ Hallucination rate above the {HALLUCINATION_LIMIT_PCT}% reference limit</li>}
-              <li className="text-xs text-dim font-mono">→ Best for: {accuracy >= ACCURACY_REFERENCE_PCT ? "exploratory research use with expert review" : "research reference only"}</li>
+              <li className="text-xs text-dim font-mono">→ The {ACCURACY_REFERENCE_PCT}% and {HALLUCINATION_LIMIT_PCT}% reference points are set by this project, not clinical standards</li>
             </ul>
           </div>
         </div>
@@ -300,7 +303,9 @@ export default function ResultsPage() {
             <div key={i} className="flex items-center justify-between text-xs font-mono">
               <span className="text-dim">{item.label}</span>
               <span className="text-text">
-                keyword {item.stats.rate}% ({item.stats.lower}-{item.stats.upper}%) · n={item.stats.n}
+                {item.stats.n === 0
+                  ? "no questions of this type in this run"
+                  : `keyword ${item.stats.rate}% (${item.stats.lower}-${item.stats.upper}%) · n=${item.stats.n}`}
                 {item.judge.n > 0 && ` · judge ${item.judge.rate}% (${item.judge.lower}-${item.judge.upper}%) · n=${item.judge.n}`}
               </span>
             </div>
