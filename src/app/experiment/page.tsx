@@ -5,12 +5,14 @@ import { medicalDataset, ExperimentResult } from "@/lib/data";
 import { useRouter } from "next/navigation";
 import { Play, Square, RotateCcw, CheckCircle, XCircle, AlertTriangle, Loader2, ArrowRight } from "lucide-react";
 import { judgeResponse } from "@/lib/judge";
-import { callLLM } from "@/lib/llm";
+import { callLLM, type LlmMessage } from "@/lib/llm";
 import { LIVE_MODELS, isLiveModel } from "@/lib/models";
 import { judgeAccuracy } from "@/lib/stats";
 import { buildPrompt, MODEL_MAX_TOKENS, MODEL_SYSTEM_PROMPT } from "@/lib/prompts";
 import { scoreResponse } from "@/lib/scoring";
 import { hallucinationHeadline, resolveHallucination, verifyClaims } from "@/lib/claims";
+import { runNli, type NliOutcome } from "@/lib/nli";
+import { checkConsistency, drawSamples, type ConsistencyOutcome } from "@/lib/selfcheck";
 
 function getBaselineResponse(model: string, groundTruth: string): string {
   if (model === "oracle") {
@@ -23,6 +25,7 @@ export default function ExperimentPage() {
   const router = useRouter();
   const {
     config,
+    setConfig,
     selectedQuestions,
     results,
     addResult,
@@ -42,6 +45,11 @@ export default function ExperimentPage() {
   const [judgeError, setJudgeError] = useState<string | null>(null);
   const [claimFailedCount, setClaimFailedCount] = useState(0);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [nliFailedCount, setNliFailedCount] = useState(0);
+  const [nliError, setNliError] = useState<string | null>(null);
+  const [selfFailedCount, setSelfFailedCount] = useState(0);
+  const [selfError, setSelfError] = useState<string | null>(null);
+  const [stage, setStage] = useState("");
   const runIdRef = useRef(0);
 
   useEffect(() => {
@@ -55,6 +63,8 @@ export default function ExperimentPage() {
   const judgeModel = isLive ? LIVE_MODELS[config.model].judgeModel : null;
 
   const effectiveStrategy = config.customPrompt?.trim() ? "custom" : config.promptStrategy;
+  const selfCheckSamples = isLive ? config.selfCheckSamples ?? 0 : 0;
+  const callsPerQuestion = isLive ? 4 + (selfCheckSamples > 0 ? selfCheckSamples + 1 : 0) : 0;
 
   const questions =
     selectedQuestions.length > 0
@@ -72,6 +82,10 @@ export default function ExperimentPage() {
     setJudgeError(null);
     setClaimFailedCount(0);
     setClaimError(null);
+    setNliFailedCount(0);
+    setNliError(null);
+    setSelfFailedCount(0);
+    setSelfError(null);
     setProgress(0);
     setCurrentResponse("");
     setDone(false);
@@ -89,18 +103,18 @@ export default function ExperimentPage() {
       let modelResponse = "";
       let failed = false;
 
+      const liveMessages: LlmMessage[] = isLive
+        ? [
+            { role: "system", content: MODEL_SYSTEM_PROMPT },
+            { role: "user", content: buildPrompt(q.question, config.promptStrategy, config.customPrompt) },
+          ]
+        : [];
+
+      setStage("model response");
+
       try {
         if (isLive) {
-          const prompt = buildPrompt(q.question, config.promptStrategy, config.customPrompt);
-
-          modelResponse = await callLLM(
-            LIVE_MODELS[config.model].apiModel,
-            [
-              { role: "system", content: MODEL_SYSTEM_PROMPT },
-              { role: "user", content: prompt },
-            ],
-            MODEL_MAX_TOKENS
-          );
+          modelResponse = await callLLM(LIVE_MODELS[config.model].apiModel, liveMessages, MODEL_MAX_TOKENS);
         } else {
           await new Promise((r) => setTimeout(r, 300));
           modelResponse = getBaselineResponse(config.model, q.answer);
@@ -125,11 +139,15 @@ export default function ExperimentPage() {
 
       const keyword = scoreResponse(modelResponse, q.answer);
 
+      setStage("judge");
+
       const judgeResult = judgeModel
         ? await judgeResponse(q.question, q.answer, modelResponse, judgeModel)
         : { semanticCorrect: undefined, judgeConfidence: undefined, judgeRationale: undefined };
 
       if (cancelled()) break;
+
+      setStage("claim verification");
 
       const claimOutcome = judgeModel
         ? await verifyClaims(q.question, q.answer, q.explanation, modelResponse, judgeModel)
@@ -140,6 +158,44 @@ export default function ExperimentPage() {
       if (judgeModel && !claimOutcome.check) {
         setClaimFailedCount((c) => c + 1);
         if (claimOutcome.error) setClaimError(claimOutcome.error);
+      }
+
+      let nliOutcome: NliOutcome = {};
+      let consistencyOutcome: ConsistencyOutcome = {};
+      const claimCheck = claimOutcome.check;
+
+      if (judgeModel && claimCheck) {
+        setStage("NLI check");
+        nliOutcome = await runNli(q.question, q.answer, q.explanation, claimCheck.claims, judgeModel);
+
+        if (cancelled()) break;
+
+        if (!nliOutcome.check) {
+          setNliFailedCount((c) => c + 1);
+          if (nliOutcome.error) setNliError(nliOutcome.error);
+        }
+
+        if (selfCheckSamples > 0 && claimCheck.claims.length > 0) {
+          setStage(`SelfCheck sampling (${selfCheckSamples})`);
+          const samples = await drawSamples(LIVE_MODELS[config.model].apiModel, liveMessages, MODEL_MAX_TOKENS, selfCheckSamples);
+
+          if (cancelled()) break;
+
+          if (samples.length < 2) {
+            setSelfFailedCount((c) => c + 1);
+            setSelfError("Fewer than 2 sample responses were returned.");
+          } else {
+            setStage("SelfCheck scoring");
+            consistencyOutcome = await checkConsistency(q.question, claimCheck.claims, samples, judgeModel);
+
+            if (cancelled()) break;
+
+            if (!consistencyOutcome.check) {
+              setSelfFailedCount((c) => c + 1);
+              if (consistencyOutcome.error) setSelfError(consistencyOutcome.error);
+            }
+          }
+        }
       }
 
       const { isHallucination, hallucinationType } = resolveHallucination(modelResponse, keyword, claimOutcome.check);
@@ -158,6 +214,8 @@ export default function ExperimentPage() {
         isHallucination,
         hallucinationType,
         claimCheck: claimOutcome.check,
+        nli: nliOutcome.check,
+        consistency: consistencyOutcome.check,
         model: config.model,
         promptStrategy: effectiveStrategy,
         ambiguityType: q.ambiguityType,
@@ -197,6 +255,11 @@ export default function ExperimentPage() {
     setJudgeError(null);
     setClaimFailedCount(0);
     setClaimError(null);
+    setNliFailedCount(0);
+    setNliError(null);
+    setSelfFailedCount(0);
+    setSelfError(null);
+    setStage("");
   };
 
   const currentQ = currentIndex >= 0 ? questions[currentIndex] : null;
@@ -232,6 +295,41 @@ export default function ExperimentPage() {
       {claimFailedCount > 0 && judgeModel && (
         <div className="mb-4 p-4 rounded-xl border border-warn/30 bg-warn/5 text-warn text-xs font-mono">
           ⚠ Claim verification ({judgeModel}) failed for {claimFailedCount} {claimFailedCount === 1 ? "response" : "responses"}; those fell back to the keyword rule for hallucination flagging.{claimError ? ` Reason: ${claimError}` : ""}
+        </div>
+      )}
+
+      {nliFailedCount > 0 && judgeModel && (
+        <div className="mb-4 p-4 rounded-xl border border-warn/30 bg-warn/5 text-warn text-xs font-mono">
+          ⚠ NLI check ({judgeModel}) failed for {nliFailedCount} {nliFailedCount === 1 ? "response" : "responses"}; those have no NLI result.{nliError ? ` Reason: ${nliError}` : ""}
+        </div>
+      )}
+
+      {selfFailedCount > 0 && judgeModel && (
+        <div className="mb-4 p-4 rounded-xl border border-warn/30 bg-warn/5 text-warn text-xs font-mono">
+          ⚠ SelfCheck failed for {selfFailedCount} {selfFailedCount === 1 ? "response" : "responses"}; those have no consistency result.{selfError ? ` Reason: ${selfError}` : ""}
+        </div>
+      )}
+
+      {isLive && !isRunning && !done && (
+        <div className="mb-6 p-4 rounded-xl border border-border bg-surface/50">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <label htmlFor="selfcheck-samples" className="text-xs font-mono text-text">
+              Consistency check (SelfCheck-style resampling)
+            </label>
+            <select
+              id="selfcheck-samples"
+              value={config.selfCheckSamples ?? 0}
+              onChange={(e) => setConfig({ selfCheckSamples: parseInt(e.target.value, 10) })}
+              className="bg-surface border border-border text-dim text-xs font-mono rounded-lg px-3 py-2 outline-none"
+            >
+              <option value={0}>Off</option>
+              <option value={3}>3 samples per question</option>
+              <option value={5}>5 samples per question</option>
+            </select>
+          </div>
+          <p className="mt-2 text-[10px] font-mono text-muted leading-relaxed">
+            Each question makes {callsPerQuestion} model calls: the answer, the judge, claim verification and the NLI check{selfCheckSamples > 0 ? `, plus ${selfCheckSamples} resampled answers and one consistency check` : ""}. Resampling uses temperature 1 and is slower on rate-limited free tiers.
+          </p>
         </div>
       )}
 
@@ -299,6 +397,7 @@ export default function ExperimentPage() {
             )}
             <span className="text-xs font-mono text-accent">
               PROCESSING #{String(questions[currentIndex]?.id).padStart(2, "0")}
+              {isRunning && stage ? ` · ${stage.toUpperCase()}` : ""}
             </span>
           </div>
           <p className="text-sm text-text font-medium mb-3">{currentQ.question}</p>
@@ -354,6 +453,16 @@ export default function ExperimentPage() {
                   {r.claimCheck && (
                     <span className="text-[9px] font-mono text-muted">
                       claims {r.claimCheck.supported}✓ {r.claimCheck.contradicted}✗ {r.claimCheck.unsupported}?
+                    </span>
+                  )}
+                  {r.nli && (
+                    <span className="text-[9px] font-mono text-muted">
+                      nli {r.nli.entailment}E {r.nli.contradiction}C {r.nli.neutral}N
+                    </span>
+                  )}
+                  {r.consistency && r.consistency.score !== null && (
+                    <span className="text-[9px] font-mono text-muted">
+                      selfcheck {r.consistency.score}
                     </span>
                   )}
                 </div>
