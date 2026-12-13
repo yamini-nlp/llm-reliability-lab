@@ -1,6 +1,8 @@
 "use client";
 import { useAppStore } from "@/lib/store";
 import { medicalDataset } from "@/lib/data";
+import { LIVE_MODELS, isLiveModel } from "@/lib/models";
+import { MODEL_SYSTEM_PROMPT } from "@/lib/prompts";
 import { useRouter } from "next/navigation";
 import { Settings, Cpu, MessageSquare, Hash, ArrowRight, ChevronRight } from "lucide-react";
 
@@ -51,14 +53,14 @@ const promptStrategies = [
   {
     id: "zero-shot",
     name: "Zero-Shot",
-    desc: "Direct question without examples or instructions. Tests raw model knowledge.",
+    desc: "Direct question with no added instructions or examples. Tests raw model knowledge.",
     example: "Question: {question}\n\nAnswer:",
     color: "text-accent",
   },
   {
     id: "structured",
     name: "Structured Prompt",
-    desc: "Provides role context and output format. Encourages organized responses.",
+    desc: "Adds a role and asks for the direct answer only, without elaboration.",
     example: "You are a highly accurate medical expert. Answer the following medical question concisely and precisely. Only provide the direct answer without elaboration.\n\nQuestion: {question}\n\nAnswer:",
     color: "text-accent2",
   },
@@ -124,6 +126,9 @@ export default function ConfigurePage() {
                     </span>
                   </div>
                   <p className="text-xs text-dim leading-relaxed">{m.desc}</p>
+                  <p className="mt-2 text-[10px] font-mono text-muted">
+                    {isLiveModel(m.id) ? `Judge: ${LIVE_MODELS[m.id].judgeModel}` : "Not judged"}
+                  </p>
                   {active && (
                     <div className="mt-3 flex items-center gap-1 text-accent text-xs font-mono">
                       <div className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
@@ -141,6 +146,9 @@ export default function ConfigurePage() {
             <MessageSquare size={15} className="text-accent2" />
             <h2 className="font-display font-semibold text-white text-sm">Prompt Strategy</h2>
           </div>
+          <p className="mb-3 text-[10px] font-mono text-muted leading-relaxed">
+            Every live run also sends this system prompt: &quot;{MODEL_SYSTEM_PROMPT}&quot;
+          </p>
           <div className="grid md:grid-cols-3 gap-3">
             {promptStrategies.map((p) => {
               const active = config.promptStrategy === p.id;
@@ -182,6 +190,7 @@ export default function ConfigurePage() {
             placeholder="Enter a custom prompt template. Use {question} as placeholder..."
             aria-label="Custom prompt template"
             rows={3}
+            maxLength={4000}
             className="w-full bg-surface border border-border rounded-xl px-4 py-3 text-sm font-mono text-text placeholder:text-muted outline-none focus:border-accent/40 transition-all resize-none"
           />
           {customActive && (
@@ -208,7 +217,7 @@ export default function ConfigurePage() {
           />
           <div className="flex justify-between text-[10px] font-mono text-muted mt-1">
             <span>1 (quick)</span>
-            <span>10 (balanced)</span>
+            <span>{`${Math.round(medicalDataset.length / 2)} (balanced)`}</span>
             <span>{`${medicalDataset.length} (full)`}</span>
           </div>
           {selectedQuestions.length > 0 && (
