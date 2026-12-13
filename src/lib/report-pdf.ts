@@ -164,7 +164,7 @@ export async function createReportPdf(results: ExperimentResult[]): Promise<jsPD
   doc.text("Research Insights Report", M, 30);
   font(9.5, "normal");
   ink(C.faint);
-  doc.text("Summary findings from the LLM reliability evaluation study.", M, 37.5);
+  doc.text("Summary findings from this evaluation run.", M, 37.5);
 
   stroke("#1e1e2e");
   doc.setLineWidth(0.3);
