@@ -9,6 +9,36 @@ export interface JudgeResult {
   error?: string;
 }
 
+function firstBalancedObject(text: string): unknown {
+  for (let start = text.indexOf("{"); start !== -1; start = text.indexOf("{", start + 1)) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          try {
+            return JSON.parse(text.slice(start, i + 1));
+          } catch {
+            break;
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
 export function extractJson(raw: string): unknown {
   try {
     return JSON.parse(raw);
@@ -17,13 +47,7 @@ export function extractJson(raw: string): unknown {
     try {
       return JSON.parse(cleaned);
     } catch {
-      const match = cleaned.match(/\{[\s\S]*\}/);
-      if (!match) return null;
-      try {
-        return JSON.parse(match[0]);
-      } catch {
-        return null;
-      }
+      return firstBalancedObject(cleaned);
     }
   }
 }
