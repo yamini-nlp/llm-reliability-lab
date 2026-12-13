@@ -89,7 +89,7 @@ function extractGeminiContent(data: unknown): string {
   return cleanText(text);
 }
 
-function buildGeminiBody(messages: LlmMessage[], maxTokens: number) {
+function buildGeminiBody(messages: LlmMessage[], maxTokens: number, temperature?: number) {
   const system = messages
     .filter((m) => m.role === "system")
     .map((m) => m.content)
@@ -103,11 +103,11 @@ function buildGeminiBody(messages: LlmMessage[], maxTokens: number) {
   return {
     ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
     contents,
-    generationConfig: { maxOutputTokens: maxTokens },
+    generationConfig: { maxOutputTokens: maxTokens, ...(temperature !== undefined ? { temperature } : {}) },
   };
 }
 
-export async function callProvider(model: string, messages: LlmMessage[], maxTokens: number): Promise<string> {
+export async function callProvider(model: string, messages: LlmMessage[], maxTokens: number, temperature?: number): Promise<string> {
   const providerId = resolveProvider(model);
   if (!providerId) throw new ProviderError("Unsupported model.", 400);
 
@@ -137,11 +137,12 @@ export async function callProvider(model: string, messages: LlmMessage[], maxTok
 
   const payload =
     provider.format === "gemini"
-      ? buildGeminiBody(messages, maxTokens)
+      ? buildGeminiBody(messages, maxTokens, temperature)
       : {
           model,
           messages,
           [provider.tokenParam]: maxTokens,
+          ...(temperature !== undefined ? { temperature } : {}),
           ...provider.extra,
         };
 
