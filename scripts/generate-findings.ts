@@ -6,6 +6,8 @@ import { callProvider, ProviderError } from "../src/lib/providers";
 import { buildPrompt, MODEL_MAX_TOKENS, MODEL_SYSTEM_PROMPT } from "../src/lib/prompts";
 import { scoreResponse } from "../src/lib/scoring";
 import { claimMetrics, resolveHallucination, verifyClaims, type ClaimCheck } from "../src/lib/claims";
+import { nliMetrics, runNli, type NliCheck } from "../src/lib/nli";
+import { checkConsistency, consistencyMetrics, drawSamples, type ConsistencyCheck } from "../src/lib/selfcheck";
 import { accuracyByGroup } from "../src/lib/stats";
 import type { LlmMessage } from "../src/lib/llm";
 
@@ -25,6 +27,9 @@ const requestedModels = readArg("models")
   .filter(Boolean);
 const MODELS = requestedModels && requestedModels.length > 0 ? requestedModels : Object.keys(LIVE_MODELS);
 
+const selfCheckArg = Number(readArg("selfcheck"));
+const SELF_CHECK_SAMPLES = Number.isFinite(selfCheckArg) && selfCheckArg >= 2 ? Math.min(Math.floor(selfCheckArg), 10) : 0;
+
 const limitArg = Number(readArg("limit"));
 const SAMPLE_SIZE =
   Number.isFinite(limitArg) && limitArg > 0 ? Math.min(Math.floor(limitArg), medicalDataset.length) : medicalDataset.length;
@@ -33,10 +38,10 @@ function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function callWithRetry(model: string, messages: LlmMessage[], maxTokens: number): Promise<string> {
+async function callWithRetry(model: string, messages: LlmMessage[], maxTokens: number, temperature?: number): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await callProvider(model, messages, maxTokens);
+      return await callProvider(model, messages, maxTokens, temperature);
     } catch (err) {
       const retryable = err instanceof ProviderError && err.status === 429 && attempt < RETRY_DELAYS_MS.length;
       if (!retryable) throw err;
@@ -57,6 +62,8 @@ interface RunResult {
   isHallucination: boolean;
   hallucinationType: ReturnType<typeof resolveHallucination>["hallucinationType"];
   claimCheck: ClaimCheck | undefined;
+  nli: NliCheck | undefined;
+  consistency: ConsistencyCheck | undefined;
   ambiguityType: MedicalQuestion["ambiguityType"];
   semanticCorrect: boolean | undefined;
   judgeRationale: string;
@@ -80,19 +87,15 @@ async function main() {
 
       for (let i = 0; i < questions.length; i++) {
         const q = questions[i];
-        const prompt = buildPrompt(q.question, strategy);
+        const messages: LlmMessage[] = [
+          { role: "system", content: MODEL_SYSTEM_PROMPT },
+          { role: "user", content: buildPrompt(q.question, strategy) },
+        ];
 
         let modelResponse = "";
         let failed = false;
         try {
-          modelResponse = await callWithRetry(
-            apiModel,
-            [
-              { role: "system", content: MODEL_SYSTEM_PROMPT },
-              { role: "user", content: prompt },
-            ],
-            MODEL_MAX_TOKENS
-          );
+          modelResponse = await callWithRetry(apiModel, messages, MODEL_MAX_TOKENS);
         } catch (err) {
           failed = true;
           console.error(`\nQuestion ${q.id} failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -117,6 +120,27 @@ async function main() {
         }
         await sleep(DELAY_MS);
 
+        let nliCheck: NliCheck | undefined;
+        let consistency: ConsistencyCheck | undefined;
+        if (claimOutcome.check) {
+          const nliOutcome = await runNli(q.question, q.answer, q.explanation, claimOutcome.check.claims, judgeModel, callWithRetry);
+          nliCheck = nliOutcome.check;
+          if (!nliCheck) console.error(`\nQuestion ${q.id} NLI check failed: ${nliOutcome.error ?? "unknown error"}`);
+          await sleep(DELAY_MS);
+
+          if (SELF_CHECK_SAMPLES > 0 && claimOutcome.check.claims.length > 0) {
+            const samples = await drawSamples(apiModel, messages, MODEL_MAX_TOKENS, SELF_CHECK_SAMPLES, callWithRetry);
+            if (samples.length >= 2) {
+              const consistencyOutcome = await checkConsistency(q.question, claimOutcome.check.claims, samples, judgeModel, callWithRetry);
+              consistency = consistencyOutcome.check;
+              if (!consistency) console.error(`\nQuestion ${q.id} SelfCheck failed: ${consistencyOutcome.error ?? "unknown error"}`);
+            } else {
+              console.error(`\nQuestion ${q.id} SelfCheck failed: fewer than 2 samples returned`);
+            }
+            await sleep(DELAY_MS);
+          }
+        }
+
         const { isHallucination, hallucinationType } = resolveHallucination(modelResponse, keyword, claimOutcome.check);
 
         allResults.push({
@@ -131,6 +155,8 @@ async function main() {
           isHallucination,
           hallucinationType,
           claimCheck: claimOutcome.check,
+          nli: nliCheck,
+          consistency,
           ambiguityType: q.ambiguityType,
           semanticCorrect: judged.semanticCorrect,
           judgeRationale: judged.judgeRationale,
@@ -145,7 +171,7 @@ async function main() {
   fs.writeFileSync("findings-raw.json", JSON.stringify(allResults, null, 2));
   console.log("\nWrote findings-raw.json");
 
-  let md = `# Sample Findings\n\nGenerated ${new Date().toISOString().slice(0, 10)} through the same provider code, prompts, keyword scorer and judge as the app, including claim-level hallucination verification. Each model is judged by a different model, as configured in src/lib/models.ts. n=${SAMPLE_SIZE} questions per condition requested, single pass; questions whose API call failed are excluded.\n\n`;
+  let md = `# Sample Findings\n\nGenerated ${new Date().toISOString().slice(0, 10)} through the same provider code, prompts, keyword scorer and judge as the app, including claim-level hallucination verification and an NLI check${SELF_CHECK_SAMPLES > 0 ? ` and SelfCheck with ${SELF_CHECK_SAMPLES} samples` : ""}. Each model is judged by a different model, as configured in src/lib/models.ts. n=${SAMPLE_SIZE} questions per condition requested, single pass; questions whose API call failed are excluded.\n\n`;
 
   for (const modelKey of MODELS) {
     for (const strategy of STRATEGIES) {
@@ -161,6 +187,8 @@ async function main() {
       const agreementRate = judged.length > 0 ? Math.round((agreementCount / judged.length) * 100) : null;
 
       const claims = claimMetrics(subset);
+      const nli = nliMetrics(subset);
+      const consistency = consistencyMetrics(subset);
 
       const hallTypes = subset.reduce<Record<string, number>>((acc, r) => {
         if (r.hallucinationType) acc[r.hallucinationType] = (acc[r.hallucinationType] || 0) + 1;
@@ -175,6 +203,12 @@ async function main() {
       md += claims
         ? `- Claim-level: ${claims.totalClaims} claims from ${claims.checkedResponses} responses, supported ${claims.supported}, contradicted ${claims.contradicted}, unsupported ${claims.unsupported}; hallucination rate ${claims.hallucinationRate === null ? "N/A" : `${claims.hallucinationRate}%`}, faithfulness ${claims.faithfulness === null ? "N/A" : `${claims.faithfulness}%`}; ${claims.responsesFlagged} responses flagged\n`
         : `- Claim-level: not available\n`;
+      md += nli
+        ? `- NLI (reference only): entailed ${nli.entailmentRate === null ? "N/A" : `${nli.entailmentRate}%`}, contradicted ${nli.contradictionRate === null ? "N/A" : `${nli.contradictionRate}%`}, neutral ${nli.neutralRate === null ? "N/A" : `${nli.neutralRate}%`}; knowledge reliance ${nli.knowledgeRelianceRate === null ? "N/A" : `${nli.knowledgeRelianceRate}%`}\n`
+        : `- NLI: not available\n`;
+      md += consistency
+        ? `- SelfCheck (${consistency.sampleCount} samples): mean score ${consistency.meanScore === null ? "N/A" : consistency.meanScore}, inconsistent claims ${consistency.inconsistentClaimRate === null ? "N/A" : `${consistency.inconsistentClaimRate}%`}, verifier-flagged claims caught ${consistency.flaggedClaimsDetectedRate === null ? "N/A" : `${consistency.flaggedClaimsDetectedRate}%`}\n`
+        : `- SelfCheck: not run\n`;
       md += `- Hallucination types: ${Object.entries(hallTypes).map(([k, v]) => `${k}=${v}`).join(", ") || "none"}\n\n`;
     }
   }
