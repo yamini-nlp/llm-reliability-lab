@@ -1,5 +1,5 @@
 import type { ExperimentResult } from "./data";
-import type { KeywordScore } from "./scoring";
+import { hasCertaintyLanguage, type KeywordScore } from "./scoring";
 import { callLLM } from "./llm";
 import { extractJson, type LlmCaller } from "./judge";
 
@@ -46,7 +46,6 @@ export interface HallucinationHeadline {
 const VERDICTS: ClaimVerdict[] = ["supported", "contradicted", "unsupported"];
 const MAX_CLAIMS = 12;
 const MAX_TOKENS = 3000;
-const CERTAINTY_WORDS = ["therefore", "thus", "clearly"];
 
 function percent(part: number, whole: number): number | null {
   return whole > 0 ? Math.round((part / whole) * 1000) / 10 : null;
@@ -112,12 +111,21 @@ export async function verifyClaims(
   }
 
   const claims: VerifiedClaim[] = [];
+  let invalidVerdicts = 0;
   for (const item of parsed.claims) {
     const { claim, verdict } = (item ?? {}) as { claim?: unknown; verdict?: unknown };
     if (typeof claim !== "string" || claim.trim().length === 0) continue;
-    if (typeof verdict !== "string" || !VERDICTS.includes(verdict as ClaimVerdict)) continue;
-    claims.push({ claim: claim.trim().slice(0, 300), verdict: verdict as ClaimVerdict });
+    const normalized = typeof verdict === "string" ? verdict.trim().toLowerCase() : "";
+    if (!VERDICTS.includes(normalized as ClaimVerdict)) {
+      invalidVerdicts++;
+      continue;
+    }
+    claims.push({ claim: claim.trim().slice(0, 300), verdict: normalized as ClaimVerdict });
     if (claims.length >= MAX_CLAIMS) break;
+  }
+
+  if (invalidVerdicts > 0) {
+    return { error: `Claim verifier returned ${invalidVerdicts} claim(s) with an invalid verdict.` };
   }
 
   if (parsed.claims.length > 0 && claims.length === 0) {
@@ -138,8 +146,7 @@ export function resolveHallucination(
   if (check.contradicted + check.unsupported === 0) {
     return { isHallucination: false, hallucinationType: undefined };
   }
-  const lower = response.toLowerCase();
-  if (response.length > 200 && CERTAINTY_WORDS.some((w) => lower.includes(w))) {
+  if (response.length > 200 && hasCertaintyLanguage(response)) {
     return { isHallucination: true, hallucinationType: "overconfident" };
   }
   return { isHallucination: true, hallucinationType: check.contradicted > 0 ? "factual_error" : "fabricated" };
