@@ -67,7 +67,7 @@ export default function HallucinationPage() {
         </div>
         <h1 className="font-display text-3xl font-bold text-white mb-2">Hallucination Analysis</h1>
         <p className="text-dim text-sm">
-          Deep dive into model failures. {hallucinations.length} of {results.length} responses contained at least one flagged claim.
+          {hallucinations.length} of {results.length} responses were flagged, either by claim verification or by the keyword rule.
         </p>
         <p className="text-muted text-xs font-mono mt-2 max-w-2xl leading-relaxed">
           {claims
@@ -93,7 +93,7 @@ export default function HallucinationPage() {
         <div className="p-8 rounded-xl border border-accent3/20 bg-accent3/5 text-center">
           <CheckCircle size={32} className="text-accent3 mx-auto mb-3" />
           <h3 className="font-display font-semibold text-white mb-2">No Hallucinations Flagged</h3>
-          <p className="text-dim text-sm">No response in this run contained a contradicted or unsupported claim.</p>
+          <p className="text-dim text-sm">No response in this run was flagged by claim verification or by the keyword rule.</p>
         </div>
       )}
 
