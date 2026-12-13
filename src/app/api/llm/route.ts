@@ -10,6 +10,7 @@ const MAX_MESSAGES = 6;
 const MAX_CONTENT_LENGTH = 10000;
 const DEFAULT_MAX_TOKENS = 1000;
 const MAX_TOKENS_CAP = 4000;
+const MAX_TEMPERATURE = 2;
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
@@ -37,10 +38,11 @@ export async function POST(request: Request) {
     return Response.json({ error: "Request body must be valid JSON." }, { status: 400 });
   }
 
-  const { model, messages, max_tokens } = (body ?? {}) as {
+  const { model, messages, max_tokens, temperature } = (body ?? {}) as {
     model?: unknown;
     messages?: unknown;
     max_tokens?: unknown;
+    temperature?: unknown;
   };
 
   if (typeof model !== "string" || !resolveProvider(model)) {
@@ -57,8 +59,13 @@ export async function POST(request: Request) {
       ? Math.min(Math.floor(max_tokens), MAX_TOKENS_CAP)
       : DEFAULT_MAX_TOKENS;
 
+  const parsedTemperature =
+    typeof temperature === "number" && Number.isFinite(temperature) && temperature >= 0
+      ? Math.min(temperature, MAX_TEMPERATURE)
+      : undefined;
+
   try {
-    const content = await callProvider(model, parsedMessages, maxTokens);
+    const content = await callProvider(model, parsedMessages, maxTokens, parsedTemperature);
     return Response.json({ content });
   } catch (error) {
     if (error instanceof ProviderError) {
