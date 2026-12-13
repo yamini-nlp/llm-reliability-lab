@@ -112,7 +112,15 @@ export function computeInsights(results: ExperimentResult[]): Insights {
     {
       num: "03",
       title: "Accuracy by Question Phrasing",
-      desc: `Precise-phrasing questions (n=${precise.n}) achieved ${precise.rate}% accuracy (${precise.lower}-${precise.upper}% CI), while ambiguous-phrasing questions (n=${ambiguous.n}) achieved ${ambiguous.rate}% accuracy (${ambiguous.lower}-${ambiguous.upper}% CI).`,
+      desc: `${
+        precise.n > 0
+          ? `Precise-phrasing questions (n=${precise.n}) achieved ${precise.rate}% accuracy (${precise.lower}-${precise.upper}% CI)`
+          : "This run had no precise-phrasing questions"
+      }, ${
+        ambiguous.n > 0
+          ? `while ambiguous-phrasing questions (n=${ambiguous.n}) achieved ${ambiguous.rate}% accuracy (${ambiguous.lower}-${ambiguous.upper}% CI).`
+          : "and no ambiguous-phrasing questions."
+      }`,
       tone: "accent",
     },
     {
@@ -178,7 +186,9 @@ export function computeInsights(results: ExperimentResult[]): Insights {
       ? `In this run, ${results[0]?.model ?? "the evaluated model"} reached ${accuracy}% keyword accuracy on a small medical QA set. The ${results[0]?.promptStrategy ?? "applied"} prompting strategy yielded a hallucination rate of ${hallucinationRate}%, which ${
           hallucinationRate <= HALLUCINATION_LIMIT_PCT ? "is within this app's reference limit." : "exceeds this app's reference limit and requires mitigation before any deployment."
         } This is a small single-pass result and is indicative only. LLM output must be reviewed by qualified professionals and must not replace clinical judgment.`
-      : `The current evaluation highlights significant reliability limitations of ${results[0]?.model ?? "this model"} on medical QA tasks. An accuracy of ${accuracy}% and hallucination rate of ${hallucinationRate}% indicate that further development, including domain-specific fine-tuning, RAG integration, and confidence calibration, is required before deployment in any clinical context.`;
+      : `In this run, ${results[0]?.model ?? "the evaluated model"} reached ${accuracy}% keyword accuracy, below this app's ${ACCURACY_REFERENCE_PCT}% reference threshold, with a hallucination rate of ${hallucinationRate}%${
+          hallucinationRate <= HALLUCINATION_LIMIT_PCT ? ", which is within this app's reference limit." : ", which exceeds this app's reference limit."
+        } Approaches such as retrieval grounding, domain-specific tuning and confidence calibration may be worth exploring. This is a small single-pass result (n=${total}) and is indicative only. LLM output must be reviewed by qualified professionals and must not replace clinical judgment.`;
 
   const citation = `LLM Reliability Lab. (${new Date().getFullYear()}). Evaluating Large Language Model Reliability in Medical Question Answering. Research Prototype. Built with Next.js; models served through Groq, Gemini and Cloudflare Workers AI.`;
 
