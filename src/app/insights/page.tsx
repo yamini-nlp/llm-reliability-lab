@@ -40,7 +40,7 @@ export default function InsightsPage() {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h1 className="font-display text-3xl font-bold text-white mb-2">Research Insights</h1>
-            <p className="text-dim text-sm">Summary findings from the LLM reliability evaluation study.</p>
+            <p className="text-dim text-sm">Summary findings from this evaluation run.</p>
           </div>
           <button
             onClick={handleDownload}
