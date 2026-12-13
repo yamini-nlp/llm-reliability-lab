@@ -328,7 +328,7 @@ export default function ExperimentPage() {
             </select>
           </div>
           <p className="mt-2 text-[10px] font-mono text-muted leading-relaxed">
-            Each question makes {callsPerQuestion} model calls: the answer, the judge, claim verification and the NLI check{selfCheckSamples > 0 ? `, plus ${selfCheckSamples} resampled answers and one consistency check` : ""}. Resampling uses temperature 1 and is slower on rate-limited free tiers.
+            Each question makes up to {callsPerQuestion} model calls: the answer, the judge, claim verification and the NLI check{selfCheckSamples > 0 ? `, plus ${selfCheckSamples} resampled answers and one consistency check` : ""}. Resampling uses temperature 1 and is slower on rate-limited free tiers.
           </p>
         </div>
       )}
