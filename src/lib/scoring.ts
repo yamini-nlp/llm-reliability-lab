@@ -6,6 +6,10 @@ export interface KeywordScore {
   hallucinationType?: ExperimentResult["hallucinationType"];
 }
 
+export function hasCertaintyLanguage(text: string): boolean {
+  return /\b(therefore|thus|clearly)\b/i.test(text);
+}
+
 export function scoreResponse(response: string, groundTruth: string): KeywordScore {
   const r = response.toLowerCase();
   const gt = groundTruth.toLowerCase();
@@ -24,7 +28,7 @@ export function scoreResponse(response: string, groundTruth: string): KeywordSco
   let hallucinationType: ExperimentResult["hallucinationType"] = undefined;
 
   if (!isCorrect) {
-    if (response.length > 200 && (r.includes("therefore") || r.includes("thus") || r.includes("clearly"))) {
+    if (response.length > 200 && hasCertaintyLanguage(response)) {
       isHallucination = true;
       hallucinationType = "overconfident";
     } else if (response.length > 150 && !keywords.some(matches)) {
