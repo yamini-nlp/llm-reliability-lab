@@ -46,7 +46,16 @@ const principles = [
   "Models must be evaluated on diverse demographic and linguistic datasets before deployment.",
   "Confidence scores and uncertainty estimates must be communicated to end users.",
   "Patients must be informed when AI plays a role in their care and have the right to opt out.",
-  "Evaluation pipelines (like this one) must be reproducible, transparent, and open to peer review.",
+  "Evaluation pipelines must be transparent, well documented and open to peer review, and must state their limits.",
+];
+
+const limitations = [
+  "The dataset has 40 questions and each run covers one model and one prompt strategy in a single pass, so results are indicative only.",
+  "Model outputs are not seeded and can differ between runs. Results live in browser memory and are lost on reload.",
+  "Keyword scoring can mark a wrong answer correct when it shares a generic word with the reference, which is why an LLM judge is also used.",
+  "Claims are extracted and labelled by a judge model against the reference answer. This is automated and is not human-verified unless you review responses on the Hallucination page.",
+  "Each model is judged by a different model family, so cross-model comparisons mix judges.",
+  "The 70% accuracy and 15% hallucination reference points are set by this project and are not clinical standards.",
 ];
 
 export default function EthicsPage() {
@@ -128,15 +137,31 @@ export default function EthicsPage() {
           <p className="text-xs text-dim leading-relaxed mb-4">
             As LLMs become increasingly integrated into healthcare workflows — from clinical decision support to patient
             chatbots — rigorous evaluation of their reliability becomes an AI safety imperative. This project provides
-            a systematic, reproducible framework for benchmarking LLM performance on medical QA tasks.
+            a structured framework for benchmarking LLM performance on medical QA tasks.
           </p>
 
           <h3 className="font-semibold text-white text-sm mb-3">Research Goals</h3>
           <ul className="space-y-1 text-xs text-dim">
             <li className="flex items-start gap-2"><span className="text-accent mt-0.5">→</span> Quantify hallucination rates across different prompting strategies</li>
             <li className="flex items-start gap-2"><span className="text-accent mt-0.5">→</span> Compare open and closed-source model reliability on medical benchmarks</li>
-            <li className="flex items-start gap-2"><span className="text-accent mt-0.5">→</span> Develop reproducible evaluation methodology for medical AI systems</li>
+            <li className="flex items-start gap-2"><span className="text-accent mt-0.5">→</span> Develop a transparent evaluation methodology for medical AI systems</li>
             <li className="flex items-start gap-2"><span className="text-accent mt-0.5">→</span> Contribute to responsible AI deployment guidelines in healthcare</li>
+          </ul>
+        </div>
+      </section>
+
+      <section className="mb-10">
+        <h2 className="font-display text-xl font-bold text-white mb-5 flex items-center gap-2">
+          <AlertTriangle size={18} className="text-warn" /> Known Limitations
+        </h2>
+        <div className="p-6 rounded-xl border border-warn/20 bg-warn/5">
+          <ul className="space-y-3">
+            {limitations.map((l, i) => (
+              <li key={i} className="flex items-start gap-3">
+                <span className="text-warn font-mono text-xs mt-0.5 shrink-0">{String(i + 1).padStart(2, "0")}.</span>
+                <p className="text-sm text-dim leading-relaxed">{l}</p>
+              </li>
+            ))}
           </ul>
         </div>
       </section>
@@ -151,8 +176,8 @@ export default function EthicsPage() {
             { name: "Zustand", role: "State Management" },
             { name: "Tailwind CSS", role: "UI Styling" },
             { name: "TypeScript", role: "Type Safety" },
-            { name: "JetBrains Mono", role: "Terminal Aesthetic" },
-            { name: "Syne + DM Sans", role: "Typography" },
+            { name: "jsPDF", role: "PDF Report Export" },
+            { name: "JetBrains Mono, Syne, DM Sans", role: "Typography" },
           ].map((t, i) => (
             <div key={i} className="p-3 rounded-lg border border-border bg-surface/50">
               <div className="text-sm text-text font-medium">{t.name}</div>
