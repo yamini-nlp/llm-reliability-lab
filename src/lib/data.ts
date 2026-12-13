@@ -1,4 +1,7 @@
 import type { ClaimCheck } from "./claims";
+import type { NliCheck } from "./nli";
+import type { ConsistencyCheck } from "./selfcheck";
+import type { HumanLabel } from "./detection";
 
 export interface MedicalQuestion {
   id: number;
@@ -434,6 +437,9 @@ export interface ExperimentResult {
   judgeConfidence?: number;
   judgeRationale?: string;
   claimCheck?: ClaimCheck;
+  nli?: NliCheck;
+  consistency?: ConsistencyCheck;
+  humanLabel?: HumanLabel;
 }
 
 export interface ExperimentConfig {
@@ -441,4 +447,5 @@ export interface ExperimentConfig {
   promptStrategy: string;
   sampleCount: number;
   customPrompt?: string;
+  selfCheckSamples?: number;
 }
